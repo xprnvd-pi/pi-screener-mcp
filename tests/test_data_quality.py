@@ -699,22 +699,6 @@ async def test_quarterly_results_are_structured(fake_pages):
     assert env["data"]["rows"][1]["values"] == [11.0, 12.0]
 
 
-async def test_portfolio_pnl_ignores_holdings_without_price(tmp_path, monkeypatch):
-    from screener_mcp.tools import portfolio as pf
-
-    monkeypatch.setattr(pf, "_PORTFOLIO_PATH", tmp_path / "p.json")
-    pf._save({"holdings": {"AAA": {"quantity": 10, "avg_price": 100}, "BBB": {"quantity": 5, "avg_price": 1000}}})
-
-    async def fake_price(sym):
-        return 110.0 if sym == "AAA" else None
-
-    monkeypatch.setattr(pf, "_live_price", fake_price)
-    env = await server.get_portfolio()
-    t = env["data"]["totals"]
-    assert env["status"] == "partial" and env["missing_fields"] == ["BBB.price"]
-    assert t["pnl"] == 100.0 and t["pnl_pct"] == 10.0   # not -4900 from counting BBB as worthless
-
-
 # ─── client pacing: one 429 must pause every request ──────────────────────────
 
 import asyncio as _asyncio  # noqa: E402

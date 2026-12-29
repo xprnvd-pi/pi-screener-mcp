@@ -11,7 +11,7 @@ An MCP (Model Context Protocol) server that gives Claude live access to [Screene
 
 [Report an issue](https://github.com/LogeshR15/screener-mcp/issues) · [LinkedIn](https://linkedin.com/in/logesh-ramasamy/) · logeshl2003@gmail.com
 
-`screener-mcp` connects Claude (Claude Code, Claude Desktop, or any MCP client) to Indian equity data: company financials, stock screening, corporate announcements, and a local portfolio tracker. Point Claude at a company or a screen, and it does the research using real, current data instead of its training-data knowledge of the stock.
+`screener-mcp` connects Claude (Claude Code, Claude Desktop, or any MCP client) to Indian equity data: company financials, stock screening, corporate announcements. Point Claude at a company or a screen, and it does the research using real, current data instead of its training-data knowledge of the stock.
 
 ---
 
@@ -28,7 +28,6 @@ An MCP (Model Context Protocol) server that gives Claude live access to [Screene
 "What are the red flags in Asian Paints?"
 "Show me recent NSE announcements for HDFCBANK"
 "Find recent bulk deals in a stock"
-"Track my portfolio and show live P&L"
 "Save a research note on TITAN — strong Q3, watch margins"
 ```
 
@@ -43,15 +42,11 @@ uvx --from 'screener-mcp[ai]' python -c "import screener_mcp"   # one-time downl
 claude mcp add screener -s user -- uvx --from 'screener-mcp[ai]' screener-mcp
 ```
 
-This installs the full server, including document analysis (annual reports, earnings calls). If you only need company research and stock screening, drop the extra for a much lighter install:
+This installs the full server:
 
 ```bash
 claude mcp add screener -s user -- uvx screener-mcp
 ```
-
-> **Core vs. `[ai]`:** the base package covers company data, screening, NSE announcements, and portfolio tracking. The `[ai]` extra adds `pdfplumber`, `chromadb`, and `sentence-transformers` (via torch: ~1–2GB on macOS, up to ~6GB on Linux where the CUDA build of torch is pulled) to power `ask_company_research` and `search_market_commentary` (and the management-guidance part of `get_forward_outlook`). Without it, those tools return a "not installed" error — everything else works normally.
->
-> **First `[ai]` install timing out?** Claude Code checks the server right after `claude mcp add`, and the first `uvx` run has to download the whole `[ai]` stack (about 5 minutes on a clean Linux machine). That is longer than Claude Code waits, so the add can report a failed connection even though nothing is wrong. Run the `uvx ... python -c` line above first so the download is cached, or restart Claude Code once it finishes. You can also raise the startup timeout with `MCP_TIMEOUT=600000 claude` (milliseconds).
 
 Using Claude Desktop instead of Claude Code? See [Claude Desktop setup](#claude-desktop).
 
@@ -109,8 +104,6 @@ Speaks MCP protocol **2026-07-28** (built on the v2 Python SDK) and still serves
 - **Spot red flags** — `"What are the red flags in Asian Paints?"` → `analyze_red_flags`
 - **Track NSE activity** — `"Show recent announcements for HDFCBANK"` → `get_company_announcements`
 - **Research bulk deals** — `"Any recent bulk deals in TITAN?"` → `get_bulk_deals("TITAN")`; `"What has SBI Mutual Fund bought in bulk?"` → `get_bulk_deals(name="SBI Mutual Fund")`
-- **Track a portfolio** — `"Add 10 shares of INFY at ₹1500 to my portfolio"` → `add_portfolio_stock`
-- **Save research** — `"Save a note on TITAN — strong Q3, watch margins"` → `notebook_ai`
 
 ---
 
@@ -250,9 +243,9 @@ For remote/network deployment rather than a local stdio process, see [Remote HTT
 | Company research (financials, ratios, shareholding, peers, red flags) | No |
 | Stock screening with fundamental clauses (`screen_stocks`, `screen_by_theme`) | Yes |
 | Technical-only screens, `get_52_week_low_candidates`, `compare_to_sector` | No (a login lets `get_52_week_low_candidates` scan the whole market instead of an index) |
-| `get_relative_valuation`, `get_moat_signals`, `get_forward_outlook`, `get_analyst_targets`, `get_recent_news` | No (`get_forward_outlook`'s earnings-call guidance needs the `[ai]` extra) |
+| `get_relative_valuation`, `get_moat_signals`, `get_forward_outlook`, `get_analyst_targets`, `get_recent_news` | No () |
 | NSE announcements, bulk deals, credit ratings, commodities | No |
-| Document analysis, notebook, portfolio | No |
+| Document listing (`get_document_list`) | No |
 
 **To enable screening:**
 
@@ -278,7 +271,7 @@ Never commit real credentials — the values above are placeholders.
 
 ---
 
-## Tools — 28 total
+## Tools — 23 total
 
 Grouped by category. See [Example workflows](#example-workflows) for the ones you'll reach for most.
 
@@ -329,20 +322,6 @@ Grouped by category. See [Example workflows](#example-workflows) for the ones yo
 | `get_forward_outlook` | Analyst EPS/revenue estimates (fiscal years and quarters) with revision trends and earnings surprises, order wins and capex filings |
 | `get_moat_signals` | Revenue share/rank and industry concentration (HHI), plus ROCE, margin and promoter-holding durability | No |
 | `get_commodity_prices` | International benchmark price, period moves, ≈INR price + exposed companies' symbols (incl. wheat; tobacco and wood pulp as exposure-only) | No |
-| `notebook_ai` | Save, read, and AI-summarize research notes locally | No |
-
-### Portfolio
-
-| Tool | What it does | Login needed |
-|------|-------------|:---:|
-| `add_portfolio_stock` | Add/merge a holding into your local portfolio (quantity-weighted avg cost) | No |
-| `update_portfolio_stock` | Overwrite quantity/avg price on an existing holding (partial sell, cost correction) | No |
-| `remove_portfolio_stock` | Remove a holding entirely | No |
-| `get_portfolio` | View holdings with live price, P&L (₹ and %), and weight | No |
-
-> Stored locally at `~/.screener-mcp/portfolio.json` — no account, no external service, nothing leaves your machine.
-
----
 
 ## Documents
 
@@ -569,8 +548,6 @@ screener-mcp/
         ├── market_tools.py         # Recent news + analyst targets
         ├── research_tools.py       # Relative valuation, moat signals, forward outlook
         ├── commodities.py          # Commodity price analysis
-        ├── notebook.py             # Research notes
-        └── portfolio.py            # Local portfolio tracker
 ```
 
 ---

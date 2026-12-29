@@ -1,7 +1,7 @@
 """
 Screener.in MCP Server — Indian Stock Research Assistant
 
-Tools exposed to Claude (28 total):
+Tools exposed to Claude (23 total):
   search_company              — find a company by name or symbol
   get_company_overview        — key ratios, about, price data
   get_financials              — P&L / Balance Sheet / Cash Flow / Ratios history (incl. P/E, P/B, ROE, D/E)
@@ -25,11 +25,6 @@ Tools exposed to Claude (28 total):
   get_bulk_deals              — NSE bulk deals by company, by investor name, or both
   get_insider_trading         — SEBI PIT promoter/KMP/designated-person trade disclosures
   get_commodity_prices        — international benchmark price + exposed Indian companies
-  notebook_ai                 — save and summarize investment research notes
-  add_portfolio_stock         — add/merge a holding into your local portfolio
-  update_portfolio_stock      — correct quantity/avg price on an existing holding
-  remove_portfolio_stock      — remove a holding entirely
-  get_portfolio                — view holdings with live P&L and weights
 
 Resources:
   screener://analyst-guide    — how to use this assistant
@@ -92,13 +87,6 @@ from .tools.announcements import get_company_announcements as _get_announcements
 from .tools.shareholders import get_bulk_deals as _get_bulk_deals
 from .tools.insider_trading import get_insider_trading as _get_insider_trading
 from .tools.commodities import get_commodity_prices as _get_commodity_prices
-from .tools.notebook import notebook_ai as _notebook_ai
-from .tools.portfolio import (
-    add_portfolio_stock as _add_portfolio_stock,
-    update_portfolio_stock as _update_portfolio_stock,
-    remove_portfolio_stock as _remove_portfolio_stock,
-    get_portfolio as _get_portfolio,
-)
 
 # Hard ceiling per tool call, so a hung upstream can't stall the conversation.
 _TOOL_TIMEOUT = float(os.getenv("SCREENER_TOOL_TIMEOUT", "240"))
@@ -864,116 +852,6 @@ async def get_commodity_prices(commodity: str, years: int = 5) -> dict[str, Any]
       get_commodity_prices("gold")
     """
     return await _safe(_get_commodity_prices)(commodity, years)
-
-
-# ─── Research Notebook ────────────────────────────────────────────────────────
-
-@mcp.tool(annotations=ToolAnnotations(title='Notebook AI (Research Notes)', read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=False))
-async def notebook_ai(
-    action: str,
-    symbol: str = "",
-    content: str = "",
-    note_id: str = "",
-) -> dict[str, Any]:
-    """
-    Save, read, and AI-summarize your investment research notes locally.
-
-    Notes are stored in ~/.screener-mcp/notebooks/ — persists across sessions.
-
-    action:
-      "create"    — new note (requires symbol + content)
-      "append"    — add to existing note (requires note_id + content)
-      "read"      — read a note (requires note_id)
-      "list"      — list all notes (optional symbol filter)
-      "summarize" — AI-structured summary of all notes for a symbol
-      "delete"    — delete a note (requires note_id)
-
-    Examples:
-      notebook_ai("create", symbol="TCS", content="Q3 results strong — revenue beat...")
-      notebook_ai("append", note_id="a1b2c3d4", content="Met management — bullish on BFSI...")
-      notebook_ai("list", symbol="TCS")
-      notebook_ai("summarize", symbol="TCS")
-      notebook_ai("read", note_id="a1b2c3d4")
-    """
-    return await _safe(_notebook_ai)(action, symbol or None, content or None, note_id or None)
-
-
-# ─── Portfolio ──────────────────────────────────────────────────────────────────
-
-@mcp.tool(annotations=ToolAnnotations(title='Add Portfolio Stock', read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False))
-async def add_portfolio_stock(symbol: str, quantity: float, avg_price: float) -> dict[str, Any]:
-    """
-    Add a holding to your local portfolio (~/.screener-mcp/portfolio.json).
-
-    If you already hold this symbol, the new lot merges into the existing
-    position with a quantity-weighted average price — like a real broker
-    ledger, buying more at a different price updates your average cost
-    rather than overwriting it.
-
-    symbol: NSE/BSE symbol (e.g., "RELIANCE")
-    quantity: number of shares in this lot
-    avg_price: price per share for this lot
-
-    Examples:
-      add_portfolio_stock("RELIANCE", quantity=10, avg_price=1350)
-      add_portfolio_stock("TCS", quantity=5, avg_price=3800)
-    """
-    return await _safe(_add_portfolio_stock)(symbol, quantity, avg_price)
-
-
-@mcp.tool(annotations=ToolAnnotations(title='Update Portfolio Stock', read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False))
-async def update_portfolio_stock(
-    symbol: str,
-    quantity: float = 0.0,
-    avg_price: float = 0.0,
-) -> dict[str, Any]:
-    """
-    Overwrite quantity and/or average price for an existing holding — e.g.
-    after a partial sell (set the new remaining quantity) or to correct
-    your recorded cost basis.
-
-    Use `add_portfolio_stock` instead for a new buy lot — it recalculates
-    the average price for you rather than replacing it.
-
-    symbol: NSE/BSE symbol already in your portfolio
-    quantity: new total share count (0 = leave unchanged)
-    avg_price: new average price (0 = leave unchanged)
-
-    Examples:
-      update_portfolio_stock("RELIANCE", quantity=5)   # sold half
-      update_portfolio_stock("TCS", avg_price=3750)     # correct cost basis
-    """
-    return await _safe(_update_portfolio_stock)(
-        symbol,
-        quantity if quantity else None,
-        avg_price if avg_price else None,
-    )
-
-
-@mcp.tool(annotations=ToolAnnotations(title='Remove Portfolio Stock', read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False))
-async def remove_portfolio_stock(symbol: str) -> dict[str, Any]:
-    """
-    Remove a holding entirely from the portfolio (full exit).
-
-    Examples:
-      remove_portfolio_stock("YESBANK")
-    """
-    return await _safe(_remove_portfolio_stock)(symbol)
-
-
-@mcp.tool(annotations=_read_only("Get Portfolio"))
-async def get_portfolio() -> dict[str, Any]:
-    """
-    View your portfolio with live prices, P&L, and per-holding weight.
-
-    Fetches the current price for each holding from Screener.in and computes
-    invested value, current value, gain/loss (₹ and %), and each position's
-    weight in the total portfolio.
-
-    Examples:
-      get_portfolio()
-    """
-    return await _safe(_get_portfolio)()
 
 
 # ─── Resources ────────────────────────────────────────────────────────────────

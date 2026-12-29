@@ -50,12 +50,6 @@ EXPECTED_TOOLS = {
     "get_insider_trading",
     # Market & research
     "get_commodity_prices",
-    "notebook_ai",
-    # Portfolio
-    "add_portfolio_stock",
-    "update_portfolio_stock",
-    "remove_portfolio_stock",
-    "get_portfolio",
 }
 
 

@@ -1,8 +1,7 @@
 """
 Regression test for issue #18: on Windows the default text encoding is cp1252,
-so any read_text()/write_text()/open() without an explicit encoding crashes on
-the bundled UI JS (non-ASCII bytes) and mangles non-ASCII portfolio/notebook
-data. Every text file access in the package must pass encoding="utf-8".
+so any read_text()/write_text()/open() without an explicit encoding mangles
+non-ASCII data. Every text file access in the package must pass encoding="utf-8".
 """
 
 import ast
