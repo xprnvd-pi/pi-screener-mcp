@@ -151,13 +151,13 @@ async def test_full_analysis_windows_match_standalone_tools(pages):
 
 # ─── merged tools ─────────────────────────────────────────────────────────────
 
-async def test_compare_companies_feeds_dashboard_and_json(pages):
+async def test_compare_companies_returns_json(pages):
     pages[("ITC", "consolidated")] = ITC
     pages[("ITC2", "consolidated")] = ITC
     env = await server.compare_companies("ITC,ITC2")
-    assert env["status"] == "ok" and env["count"] == 2
-    row = env["stocks"][0]
-    assert row["pe_ratio"] == env["data"]["companies"][0]["pe"] and isinstance(row["debt_to_equity"], float)
+    assert env["status"] == "ok" and len(env["data"]["companies"]) == 2
+    row = env["data"]["companies"][0]
+    assert row["pe"] is not None and isinstance(row["debt_to_equity"], float)
 
 
 async def test_bulk_deals_needs_symbol_or_name():

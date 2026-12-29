@@ -292,7 +292,7 @@ Grouped by category. See [Example workflows](#example-workflows) for the ones yo
 | `get_quarterly_results` | Quarterly results (8 by default, up to 20 when the page has them) | No |
 | `get_shareholding_pattern` | Holding trends per category (8 quarters by default, up to 20), promoter-group detection, promoter pledge | No |
 | `get_peer_comparison` | Sector peer comparison table | No |
-| `compare_companies` | 2–6 stocks side by side, with point-in-time red flags; interactive dashboard (MCP App) where supported, JSON everywhere | No |
+| `compare_companies` | 2–6 stocks side by side, with point-in-time red flags | No |
 | `get_full_analysis` | All data combined for deep analysis (same windows as the standalone tools) | No |
 | `analyze_red_flags` | Rule-based red-flag checks over the full history, each with evidence and thresholds | No |
 

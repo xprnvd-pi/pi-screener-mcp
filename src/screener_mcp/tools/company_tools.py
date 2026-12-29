@@ -557,20 +557,3 @@ async def compare_companies(symbols: list[str] | str, financial_type: FinancialT
         partial=bool(failed or missing_all),
         reason="Some companies could not be fetched or had blank fields." if (failed or missing_all) else None,
     )
-
-
-def dashboard_rows(data: dict) -> list[dict]:
-    """compare_companies data in the shape the comparison dashboard renders."""
-    rows = [{
-        "symbol": c["symbol"], "name": c.get("name"), "financial_type": c.get("financial_type"),
-        "price": c.get("current_price"), "market_cap": c.get("market_cap_cr"), "pe_ratio": c.get("pe"),
-        "roe": c.get("roe"), "roce": c.get("roce"), "debt_to_equity": c.get("debt_to_equity"),
-        "dividend_yield": c.get("dividend_yield"), "book_value": c.get("book_value"),
-        "missing_fields": c.get("missing_fields", []), "red_flags": c.get("red_flags", []),
-    } for c in data.get("companies", [])]
-    for f in data.get("failed", []):
-        entry = {"symbol": str(f.get("requested_symbol", "")).upper(), "error": f.get("error")}
-        if f.get("candidates"):
-            entry["candidates"] = f["candidates"]
-        rows.append(entry)
-    return rows

@@ -8,7 +8,7 @@ Tools exposed to Claude (28 total):
   get_quarterly_results       — quarterly results (8 by default, up to all the page shows)
   get_shareholding_pattern    — holding trends by category, promoter group and pledge assessment
   get_peer_comparison         — peer comparison table
-  compare_companies           — 2-6 companies side by side (JSON + interactive dashboard)
+  compare_companies           — 2-6 companies side by side
   screen_stocks               — Screener.in query + technical clauses, AND/OR/parentheses, junk filtering
   get_52_week_low_candidates  — quality stocks near their 52-week low, in one call
   compare_to_sector           — stock's move vs its sector index and Nifty 50
@@ -34,7 +34,6 @@ Tools exposed to Claude (28 total):
 Resources:
   screener://analyst-guide    — how to use this assistant
   screener://query-syntax     — Screener query language reference
-  ui://screener/stock-comparison.html — interactive dashboard (MCP App) for compare_companies
 
 Setup:
   Set environment variables:
@@ -50,9 +49,7 @@ Run:
 import asyncio
 import httpx
 import os
-import re
 from typing import Any
-from pathlib import Path
 from importlib.metadata import PackageNotFoundError, version as _pkg_version
 
 from mcp.server.mcpserver import Context, MCPServer
@@ -67,7 +64,6 @@ from .tools.company_tools import (
     get_shareholding as _get_shareholding,
     get_peers as _get_peers,
     compare_companies as _compare,
-    dashboard_rows as _dashboard_rows,
 )
 from .tools.screening_tools import (
     screen_stocks as _screen,
@@ -187,11 +183,6 @@ def _safe(result, ctx: "Context | None" = None):
     return wrapper
 
 
-_UI_DIR = Path(__file__).parent / "ui"
-STOCK_COMPARISON_WIDGET_URI = "ui://screener/stock-comparison.html"
-MCP_APP_MIME_TYPE = "text/html;profile=mcp-app"
-
-
 try:
     __version__ = _pkg_version("screener-mcp")
 except PackageNotFoundError:  # running from a source checkout without install
@@ -199,7 +190,7 @@ except PackageNotFoundError:  # running from a source checkout without install
 
 # Network settings for the streamable-http transport (ignored on stdio).
 # Loopback by default: a bare HTTP server has no auth, so binding to all
-# interfaces must be an explicit opt-in (the Docker image sets MCP_HOST).
+# interfaces must be an explicit opt-in (set MCP_HOST explicitly).
 HTTP_HOST = os.getenv("MCP_HOST", "127.0.0.1")
 # Prefer generic PORT/MCP_PORT env vars used by most hosts (Render, Railway, Fly.io, etc.).
 HTTP_PORT = int(os.getenv("PORT") or os.getenv("MCP_PORT") or "8000")
@@ -680,20 +671,14 @@ async def get_peer_comparison(symbol: str, financial_type: str = "consolidated")
     return await _safe(_get_peers)(symbol, financial_type)
 
 
-@mcp.tool(
-    annotations=_read_only("Compare Companies"),
-    # "ui/resourceUri" is the older flat key some hosts still read
-    meta={"ui": {"resourceUri": STOCK_COMPARISON_WIDGET_URI}, "ui/resourceUri": STOCK_COMPARISON_WIDGET_URI},
-)
+@mcp.tool(annotations=_read_only("Compare Companies"))
 async def compare_companies(symbols: list[str] | str, financial_type: str = "consolidated", ctx: Context | None = None) -> dict[str, Any]:
     """
     Side-by-side comparison of 2 to 6 companies: price, market cap, P/E,
     book value, ROCE, ROE, debt-to-equity, dividend yield, 52-week range,
     plus point-in-time red-flag checks per company.
 
-    Hosts that support MCP Apps (e.g. Claude Desktop) also render an
-    interactive dashboard with the best value in each row highlighted; every
-    host gets the same data as JSON in data.companies.
+    Returns the companies as JSON in data.companies.
 
     symbols: list (["ITC", "HINDUNILVR", "NESTLEIND"]) or comma-separated
              string ("TCS,INFY,WIPRO"). Company names and near-miss symbols
@@ -704,11 +689,7 @@ async def compare_companies(symbols: list[str] | str, financial_type: str = "con
       compare_companies(["ITC", "HINDUNILVR"])
       compare_companies("TCS,INFY,WIPRO,HCLTECH")
     """
-    env = await _safe(_compare, ctx)(symbols, financial_type)
-    # The dashboard reads `stocks` / `count` at the top level of the result.
-    data = env.get("data") or {}
-    stocks = _dashboard_rows(data) if data else []
-    return {**env, "stocks": stocks, "count": len(data.get("companies", []))}
+    return await _safe(_compare, ctx)(symbols, financial_type)
 
 
 # ─── Analysis Tools ────────────────────────────────────────────────────────────
@@ -1124,40 +1105,6 @@ Profit growth last year > 30 AND Profit growth 3Years > 20 AND Debt to equity < 
 # Momentum + Quality
 Profit growth 5Years > 20 AND Sales growth 5Years > 20 AND Return on capital employed > 20
 """
-
-
-# ─── MCP App UI Resource ──────────────────────────────────────────────────────
-
-# The widget runs in the host's sandboxed iframe, whose CSP blocks CDN script
-# loads, so the MCP Apps runtime (vendored in ui/) is inlined into the HTML.
-# Its trailing ES `export {...}` is rewritten to a `globalThis.ExtApps` global
-# because the inlined code runs as a classic block inside the module script.
-def _inline_ext_apps(html: str) -> str:
-    bundle = (_UI_DIR / "ext-apps-app-with-deps.js").read_text(encoding="utf-8")
-
-    def to_global(m: re.Match) -> str:
-        pairs = []
-        for part in m.group(1).split(","):
-            local, _, exported = (x.strip() for x in part.partition(" as "))
-            pairs.append(f"{exported or local}:{local}")
-        return "globalThis.ExtApps={" + ",".join(pairs) + "};"
-
-    bundle = re.sub(r"export\{([^}]+)\};?\s*$", to_global, bundle)
-    return html.replace("/*__EXT_APPS_BUNDLE__*/", bundle)
-
-
-_stock_comparison_html = _inline_ext_apps((_UI_DIR / "stock_comparison.html").read_text(encoding="utf-8"))
-
-
-@mcp.resource(
-    STOCK_COMPARISON_WIDGET_URI,
-    name="Stock Comparison Dashboard",
-    description="Interactive dashboard rendered for compare_companies results.",
-    mime_type=MCP_APP_MIME_TYPE,
-)
-def stock_comparison_ui() -> str:
-    """Stock Comparison Dashboard — interactive UI for comparing multiple stocks."""
-    return _stock_comparison_html
 
 
 @mcp.custom_route("/health", methods=["GET"])

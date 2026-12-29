@@ -522,12 +522,12 @@ def test_level_filter_sorts_by_distance_from_dma():
     assert tt._default_sort(technical) == ("pct_vs_dma200", True)
 
 
-async def test_compare_companies_keeps_top_level_stocks_for_dashboard(fake_pages):
+async def test_compare_companies_returns_companies_json(fake_pages):
     fake_pages[("MSUMI", "consolidated")] = FULL_PAGE
     fake_pages[("MSUMI2", "consolidated")] = FULL_PAGE
     env = await server.compare_companies(["MSUMI", "MSUMI2"])
-    assert env["status"] == "ok" and env["count"] == 2
-    assert [s["symbol"] for s in env["stocks"]] == [c["symbol"] for c in env["data"]["companies"]]
+    assert env["status"] == "ok"
+    assert [c["symbol"] for c in env["data"]["companies"]] == ["MSUMI", "MSUMI2"]
 
 
 # ─── price-history cache ──────────────────────────────────────────────────────
@@ -674,7 +674,7 @@ async def test_commodity_without_feed_is_partial():
     assert env["status"] == "partial" and env["missing_fields"] == ["benchmark_price"]
 
 
-# ─── structured outputs / dashboard ───────────────────────────────────────────
+# ─── structured outputs ─────────────────────────────────────────────────────
 
 from screener_mcp.parsers.company import debt_to_equity  # noqa: E402
 
@@ -685,15 +685,6 @@ def test_debt_to_equity_from_balance_sheet():
       <tr><td>Borrowings +</td><td>50</td><td>25</td></tr></tbody></table></section>"""
     assert debt_to_equity(html) == 0.25
     assert debt_to_equity("<html></html>") is None
-
-
-async def test_dashboard_widget_is_an_mcp_app_resource():
-    tools = {t.name: t for t in await server.mcp.list_tools()}
-    uri = tools["compare_companies"].meta["ui"]["resourceUri"]
-    resources = {str(r.uri): r for r in await server.mcp.list_resources()}
-    assert resources[uri].mime_type == "text/html;profile=mcp-app"
-    html = list(await server.mcp.read_resource(uri))[0].content
-    assert "/*__EXT_APPS_BUNDLE__*/" not in html and "globalThis.ExtApps={" in html
 
 
 async def test_quarterly_results_are_structured(fake_pages):
