@@ -40,9 +40,3 @@ def test_text_io_specifies_utf8(path):
     missing = list(_calls_missing_encoding(path))
     assert not missing, f"{path.name}: text I/O without encoding= at lines {missing}"
 
-
-def test_ui_assets_decode_as_utf8():
-    # The bundle that triggered #18 must decode cleanly as UTF-8.
-    for asset in (SRC / "ui").glob("*"):
-        if asset.suffix in (".js", ".html"):
-            asset.read_text(encoding="utf-8")

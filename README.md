@@ -4,6 +4,8 @@
 
 An MCP (Model Context Protocol) server that gives Claude live access to [Screener.in](https://www.screener.in), NSE, and MCX data — turning Claude into a research assistant for Indian stocks.
 
+> **Stripped fork (xprnvd-pi):** this fork of `LogeshR15/screener-mcp` at upstream `v0.6.0` (`b9542ee`) is local-only and core-tools-only. Removed: the `[ai]` RAG document-analysis tools (and pdfplumber/chromadb/sentence-transformers), the Docker HTTP deployment, the MCP-Apps dashboard widget, and the portfolio/notebook trackers. Install from a local clone (`pip install -e .`); do not install this from PyPI.
+
 [![PyPI](https://img.shields.io/pypi/v/screener-mcp)](https://pypi.org/project/screener-mcp/)
 [![Python](https://img.shields.io/pypi/pyversions/screener-mcp)](https://pypi.org/project/screener-mcp/)
 [![CI](https://github.com/LogeshR15/screener-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/LogeshR15/screener-mcp/actions/workflows/ci.yml)
@@ -23,12 +25,11 @@ An MCP (Model Context Protocol) server that gives Claude live access to [Screene
 "Quality stocks within 10% of their 52-week low"
 "Has MSUMI fallen more than the auto sector over the last 60 days?"
 "What are analysts' target prices for TMPV, and what's the latest news?"
-"Summarize the key risks from Reliance's 2024 annual report"
-"What did TCS management say about margins in Q3FY25?"
+"List Reliance's annual reports and filings"
+"What are analysts' target prices for TMPV?"
 "What are the red flags in Asian Paints?"
 "Show me recent NSE announcements for HDFCBANK"
 "Find recent bulk deals in a stock"
-"Save a research note on TITAN — strong Q3, watch margins"
 ```
 
 ---
@@ -38,14 +39,11 @@ An MCP (Model Context Protocol) server that gives Claude live access to [Screene
 Requires [uv](https://github.com/astral-sh/uv) — `pip install uv` or `brew install uv`.
 
 ```bash
-uvx --from 'screener-mcp[ai]' python -c "import screener_mcp"   # one-time download, a few minutes
-claude mcp add screener -s user -- uvx --from 'screener-mcp[ai]' screener-mcp
-```
-
-This installs the full server:
-
-```bash
-claude mcp add screener -s user -- uvx screener-mcp
+git clone git@github.com:xprnvd-pi/screener-mcp.git
+cd screener-mcp
+python3.11 -m venv .venv && source .venv/bin/activate
+pip install -e .
+claude mcp add screener -s user -- "$PWD/.venv/bin/screener-mcp"
 ```
 
 Using Claude Desktop instead of Claude Code? See [Claude Desktop setup](#claude-desktop).
@@ -77,13 +75,12 @@ If these return real data, the server is working end to end.
 - **Stock screening** — custom Screener.in-style queries with `AND` / `OR` / parentheses, pre-built thematic screens (sector themes start from the companies actually in the sector), and technical clauses (52-week distance, RSI, DMA, volume spikes). Junk rows are filtered out by default. Fundamental screens need a free Screener.in login; technical-only screens don't
 - **Price-action context** — quality stocks near 52-week lows in one call, and a stock's move vs its sector index and the Nifty 50
 - **Valuation & quality context** — P/E and ROCE vs the industry median for up to 20 stocks at once, and moat proxies: revenue share, rank, industry concentration, and how durable returns and margins have been
-- **Forward-looking & Street view** — analyst EPS/revenue estimates and target prices, order wins and capex filings, management guidance from earnings calls, and recent news
-- **Document analysis** — ask questions over annual reports and earnings call transcripts using a local RAG pipeline
+- **Forward-looking & Street view** — analyst EPS/revenue estimates and target prices, order wins and capex filings, and recent news
+- **Document listing** — list annual reports and filings (returned as links; this fork does not download or parse PDFs)
 - **Corporate events** — NSE announcements (incl. credit and ESG rating actions), bulk deals by company or investor, insider trading disclosures
-- **Market & research** — commodity price context, local research notes
-- **Portfolio** — a private, local holdings tracker with live P&L
+- **Market & research** — commodity price context
 
-30 tools in total — full reference [below](#tools--30-total). Every tool returns the same [response envelope](#response-envelope), so partial or degraded data is always explicit.
+23 tools in total — full reference [below](#tools--23-total). Every tool returns the same [response envelope](#response-envelope), so partial or degraded data is always explicit.
 
 Two prompts — `deep_dive(symbol)` and `value_screen(min_roce, max_pe)` — package common research workflows; clients that support MCP prompts show them as slash commands.
 
@@ -136,11 +133,8 @@ Claude (Code / Desktop)
 ### Recommended
 
 ```bash
-# Full install (company research, screening, documents, everything)
-claude mcp add screener -s user -- uvx --from 'screener-mcp[ai]' screener-mcp
-
-# Lightweight install (skip document analysis)
-claude mcp add screener -s user -- uvx screener-mcp
+# Install from the local clone (see Quick start), then point the client at the venv entry point:
+claude mcp add screener -s user -- /absolute/path/to/screener-mcp/.venv/bin/screener-mcp
 ```
 
 ### Claude Code
@@ -167,8 +161,8 @@ Claude Desktop doesn't read `claude mcp add` — edit its config file directly.
 {
   "mcpServers": {
     "screener": {
-      "command": "uvx",
-      "args": ["--from", "screener-mcp[ai]", "screener-mcp"],
+      "command": "/absolute/path/to/screener-mcp/.venv/bin/screener-mcp",
+      "args": [],
       "env": {
         "SCREENER_USERNAME": "your@email.com",
         "SCREENER_PASSWORD": "yourpassword"
@@ -184,17 +178,16 @@ Claude Desktop does **not** inherit your shell environment, so credentials must 
 
 **4.** Quit Claude Desktop completely (**Cmd+Q** on macOS) and reopen it.
 
-**5.** Check the tools icon in the message composer — `screener` should list its 30 tools. Then ask: `"Search for Asian Paints"`.
+**5.** Check the tools icon in the message composer — `screener` should list its 23 tools. Then ask: `"Search for Asian Paints"`.
 
 > Server not showing up? Check **Settings → Developer** for its status, and the logs at `~/Library/Application Support/Claude/logs/mcp-server-screener.log` (macOS) or `%APPDATA%\Claude\logs\` (Windows). Invalid JSON — often a stray trailing comma — makes Claude Desktop skip every server silently.
 
-### pip / PyPI
+### pip (local clone only)
 
-The package is published on [PyPI](https://pypi.org/project/screener-mcp/) as `screener-mcp`. `uvx` (above) runs it without a persistent install; to install it into an environment instead:
+This stripped fork is not published to PyPI. Install from the local clone:
 
 ```bash
-pip install screener-mcp          # core
-pip install "screener-mcp[ai]"    # with document analysis
+pip install -e .
 ```
 
 Then run it directly, or point `claude mcp add` at the `screener-mcp` entry point it installs.
@@ -469,21 +462,7 @@ To get a public HTTPS URL, deploy this to any host that can run a long-lived Pyt
 
 ## Docker
 
-A `Dockerfile` is included. It installs the full `[ai]` extras (document analysis included) — expect a slow first build (~1-2GB with torch).
-
-```bash
-# Build and tag the image
-docker build -t screener-mcp:latest .
-
-# Run it, exposing the HTTP port and setting credentials
-docker run -p 8000:9000 \
-  -e PORT=9000 \
-  -e SCREENER_USERNAME=you@example.com \
-  -e SCREENER_PASSWORD=yourpassword \
-  screener-mcp:latest
-```
-
-Then point the client at `http://<host>:8000/mcp`.
+Removed in this stripped fork. The upstream `Dockerfile` deployed an unauthenticated `streamable-http` server on all interfaces with the heavy `[ai]` extras installed. This fork is stdio/local-only by default; see the security review in the workspace `context/` notes before exposing any HTTP transport.
 
 ---
 
@@ -533,15 +512,12 @@ screener-mcp/
     ├── parsers/
     │   ├── company.py              # Screener.in company page parser
     │   └── screener.py             # Screen results parser
-    ├── ui/
-    │   ├── stock_comparison.html   # compare_companies dashboard (MCP App)
-    │   └── ext-apps-app-with-deps.js  # vendored MCP Apps runtime (MIT)
     └── tools/
         ├── company_tools.py        # Company data tools
         ├── screening_tools.py      # Stock screening + themes
         ├── technical_tools.py      # Technical screens, 52W-low candidates, sector-relative
         ├── analysis_tools.py       # Full analysis, rule-based red flags
-        ├── documents.py            # Annual reports + earnings calls (RAG)
+        ├── documents.py            # Document/filing listing only (no PDF download)
         ├── announcements.py        # NSE corporate announcements (incl. credit/ESG ratings)
         ├── shareholders.py         # NSE bulk deals (by company and/or investor)
         ├── insider_trading.py      # SEBI PIT insider trading disclosures
@@ -567,9 +543,9 @@ pytest
 The test suite is offline — no network, no Screener.in credentials — and checks that the tool registry and the docs still agree with each other. If you add or rename a tool, tests fail until you update `EXPECTED_TOOLS` in [`tests/test_tools.py`](tests/test_tools.py), the `server.py` docstring, and the README tool table.
 
 **Dependency files:**
-- `pyproject.toml` — the source of truth; `[ai]` extra adds document analysis
-- `requirements.txt` — full install (core + document analysis, pulls in torch)
-- `requirements-core.txt` — lightweight install, no document-analysis tools
+- `pyproject.toml` — the source of truth (core dependencies only)
+- `requirements.txt` / `requirements-core.txt` — core dependencies only
+- `uv.lock` — pinned resolve of the core + dev dependencies
 
 ---
 

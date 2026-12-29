@@ -24,8 +24,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
 
-      # Core deps only — no [ai] extras. This is deliberate: it proves the
-      # server still imports and runs without pdfplumber/chromadb/torch.
+      # Core deps only (this stripped fork has no [ai] extras).
       - name: Install (core + dev)
         run: |
           python -m pip install --upgrade pip

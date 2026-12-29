@@ -18,8 +18,6 @@ source .venv/bin/activate        # Windows: .venv\Scripts\activate
 # Core install
 pip install -e ".[dev]"
 
-# For document analysis tools (ask_company_research, search_market_commentary)
-pip install -e ".[ai]"           # adds pdfplumber, chromadb, sentence-transformers
 ```
 
 Add credentials to `~/.zshrc` or `~/.bashrc`:
@@ -222,27 +220,9 @@ Then import and use it in your tool file.
 
 ---
 
-## How the RAG pipeline works
+## Document tools
 
-`ask_company_research` (and `search_market_commentary`, `get_forward_outlook`) use a fully local RAG pipeline — no external AI API needed:
-
-```
-PDF URL
-  → httpx download (cached to ~/.screener-mcp/pdf_cache/)
-  → pdfplumber: extract text per page (split two-column pages at the gutter,
-    drop rotated/mirrored glyphs)
-  → chunk: 500-word segments with 60-word overlap
-  → sentence-transformers: embed each chunk (all-MiniLM-L6-v2, ~80 MB, local)
-  → ChromaDB: store with page metadata (cached to ~/.screener-mcp/chroma_db/)
-  → query: embed question → nearest neighbours → rerank (keyword boost,
-    BRSR penalty, one hit per ~3-page window)
-  → return ~900-character excerpts for Claude to reason over
-
-If you change extraction or chunking, bump `INDEX_VERSION` in `core/rag.py`
-so existing caches are rebuilt.
-```
-
-To extend this (e.g., support HTML transcripts, SEBI filings, or BSE documents), edit `core/rag.py`.
+`get_document_list` only lists annual reports/filings as links — it never downloads PDFs. The upstream RAG pipeline (`core/rag.py`, chromadb, sentence-transformers) was removed in this stripped fork.
 
 ---
 
