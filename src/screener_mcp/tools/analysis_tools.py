@@ -255,7 +255,7 @@ def red_flag_checks(page: CompanyPage) -> dict:
             "contingent liabilities", "auditor remarks / qualifications", "related-party transactions",
             "promoter / KMP changes",
         ],
-        "not_checked_note": "These need the annual report — use ask_company_research(symbol, question, doc_type='annual_report').",
+        "not_checked_note": "These need the annual report — use get_document_list(symbol) to locate it.",
         "thresholds": {
             "promoter_holding": "drop > 2 pp (medium) / > 5 pp (high) over 8 quarters",
             "pledge": "> 0% (low) / > 20% (high)",
