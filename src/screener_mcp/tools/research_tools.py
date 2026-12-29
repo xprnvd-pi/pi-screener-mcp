@@ -9,8 +9,7 @@ Research tools that go beyond trailing numeric screening:
                            returns, margins and promoter holding have been
   get_forward_outlook    — forward-looking inputs: analyst EPS/revenue
                            estimates, order wins and capex/expansion filings,
-                           and management guidance from the latest earnings
-                           call (when the [ai] extra is installed)
+
 """
 
 import asyncio
@@ -432,44 +431,7 @@ async def _filings(nse_symbol: str, days: int) -> tuple[list[dict], list[dict]]:
     return orders, capex
 
 
-_GUIDANCE_QUESTIONS = {
-    "guidance": "What revenue, growth or margin guidance did management give for the coming year?",
-    "order_book": "What is the current order book, order pipeline or backlog, and expected order inflows?",
-    "capex": "What capex, capacity expansion or new plants did management announce, with amounts and timelines?",
-}
-
-
-async def _management_commentary(page: CompanyPage) -> dict:
-    """Top excerpts from the latest earnings call for guidance / orders / capex.
-    Raises ImportError if the [ai] extra isn't installed."""
-    import importlib.util
-
-    missing = [m for m in ("pdfplumber", "chromadb", "sentence_transformers") if importlib.util.find_spec(m) is None]
-    if missing:
-        raise ImportError(f"missing: {', '.join(missing)}")
-    from ..core.rag import process_document, query_document
-    from .documents import _parse_earnings_calls
-
-    calls = _parse_earnings_calls(page.html)
-    if not calls:
-        return {"available": False, "note": "No earnings call transcripts listed on Screener.in."}
-    call = calls[0]
-    quarter = call.get("quarter", "latest").upper().replace(" ", "")
-    name = f"{page.symbol}_{quarter}_transcript"
-    status = await process_document(call["url"], name, extra_metadata={
-        "symbol": page.symbol, "doc_type": "earnings_call", "label": quarter})
-    if status["status"] == "error":
-        return {"available": False, "note": f"Transcript couldn't be processed: {status.get('error')}"}
-    answers = {}
-    for key, question in _GUIDANCE_QUESTIONS.items():
-        chunks = await query_document(name, question, top_k=2)
-        answers[key] = [{"pages": c["metadata"].get("pages"), "relevance": c["score"], "excerpt": c["text"][:900]}
-                        for c in chunks]
-    return {"available": True, "call": call.get("title"), "transcript_url": call["url"],
-            "index_freshness": status.get("freshness"), "excerpts": answers}
-
-
-async def get_forward_outlook(symbol: str, days: int = 180, include_earnings_call: bool = True) -> ToolResult:
+async def get_forward_outlook(symbol: str, days: int = 180) -> ToolResult:
     days = max(30, min(int(days or 180), 730))
     page = await fetch_company_page(symbol, "consolidated")
     ov = parse_overview(page.html)
@@ -487,10 +449,7 @@ async def get_forward_outlook(symbol: str, days: int = 180, include_earnings_cal
         sym, _, _ = await resolve_nse_symbol(nse)
         return await _filings(sym, days)
 
-    async def commentary():
-        return await _management_commentary(page) if include_earnings_call else None
-
-    est, fil, com = await asyncio.gather(estimates(), filings(), commentary(), return_exceptions=True)
+    est, fil = await asyncio.gather(estimates(), filings(), return_exceptions=True)
 
     if isinstance(est, YahooError):
         warnings.append(f"Analyst estimates unavailable: {est}.")
@@ -511,14 +470,6 @@ async def get_forward_outlook(symbol: str, days: int = 180, include_earnings_cal
     else:
         orders, capex = fil
 
-    if isinstance(com, ImportError):
-        com = {"available": False,
-               "note": "Install the AI extra (pip install 'screener-mcp[ai]') to extract management guidance "
-                       "from earnings call transcripts."}
-    elif isinstance(com, Exception):
-        warnings.append(f"Earnings call analysis failed ({type(com).__name__}: {com}).")
-        com = None
-        missing.append("management_commentary")
 
     order_total = round(sum(o["amount_cr"] for o in orders if o["amount_cr"]), 2) if orders else None
     return ToolResult(
@@ -534,7 +485,6 @@ async def get_forward_outlook(symbol: str, days: int = 180, include_earnings_cal
                 "items": orders[:25],
             } if orders is not None else None,
             "capex_and_expansion": {"count": len(capex), "items": capex[:15]} if capex is not None else None,
-            "management_commentary": com,
             "notes": [
                 "Order wins and capex items are matched by keywords in NSE filing headlines — open the "
                 "filing to confirm scope, value and timing. disclosed_value_cr only sums amounts stated "

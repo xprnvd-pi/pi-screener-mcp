@@ -11,7 +11,7 @@ An MCP (Model Context Protocol) server that gives Claude live access to [Screene
 
 [Report an issue](https://github.com/LogeshR15/screener-mcp/issues) · [LinkedIn](https://linkedin.com/in/logesh-ramasamy/) · logeshl2003@gmail.com
 
-`screener-mcp` connects Claude (Claude Code, Claude Desktop, or any MCP client) to Indian equity data: company financials, stock screening, annual reports, earnings calls, corporate announcements, and a local portfolio tracker. Point Claude at a company or a screen, and it does the research using real, current data instead of its training-data knowledge of the stock.
+`screener-mcp` connects Claude (Claude Code, Claude Desktop, or any MCP client) to Indian equity data: company financials, stock screening, corporate announcements, and a local portfolio tracker. Point Claude at a company or a screen, and it does the research using real, current data instead of its training-data knowledge of the stock.
 
 ---
 
@@ -106,9 +106,6 @@ Speaks MCP protocol **2026-07-28** (built on the v2 Python SDK) and still serves
 - **Is it cheap for its sector?** — `"Which of these 15 stocks trade below their industry P/E?"` → `get_relative_valuation`, or `screen_stocks(..., peer_relative=True)`
 - **Moat check** — `"Is MSUMI a market leader with durable returns?"` → `get_moat_signals`
 - **Future growth** — `"What's the order pipeline and guidance for BEL?"` → `get_forward_outlook`
-- **Read an annual report** — `"What are the key risks in Reliance's 2024 annual report?"` → `ask_company_research(..., year=2024)`
-- **Read an earnings call** — `"What did TCS say about margins in Q3FY25?"` → `ask_company_research(..., quarter="Q3FY25")`
-- **Across years** — `"How has ITC described cigarette taxation over the years?"` → `ask_company_research(..., doc_type="annual_report")`
 - **Spot red flags** — `"What are the red flags in Asian Paints?"` → `analyze_red_flags`
 - **Track NSE activity** — `"Show recent announcements for HDFCBANK"` → `get_company_announcements`
 - **Research bulk deals** — `"Any recent bulk deals in TITAN?"` → `get_bulk_deals("TITAN")`; `"What has SBI Mutual Fund bought in bulk?"` → `get_bulk_deals(name="SBI Mutual Fund")`
@@ -281,7 +278,7 @@ Never commit real credentials — the values above are placeholders.
 
 ---
 
-## Tools — 30 total
+## Tools — 28 total
 
 Grouped by category. See [Example workflows](#example-workflows) for the ones you'll reach for most.
 
@@ -309,15 +306,11 @@ Grouped by category. See [Example workflows](#example-workflows) for the ones yo
 | `compare_to_sector` | Stock's return vs its sector index and Nifty 50, with a market-vs-company verdict | No |
 | `screen_by_theme` | Pre-built thematic screens — every theme's criteria are in the tool description | Query themes only |
 
-### Document Analysis
+### Documents
 
-| Tool | What it does | Extra deps needed |
+| Tool | What it does |
 |------|-------------|:---:|
 | `get_document_list` | List annual reports & earnings call transcripts | No |
-| `ask_company_research` | Ask a question over a company's annual reports and earnings calls — all recent ones, one `doc_type`, or one document (`year` / `quarter` / `pdf_url`) | Yes |
-| `search_market_commentary` | Search a question across multiple companies' already-indexed documents at once | Yes |
-
-> `ask_company_research` and `search_market_commentary` build on the same cache — the former indexes a company's documents and searches them (one or many); the latter searches only what's *already* indexed across several symbols (good for "which of these companies mentioned Y?").
 
 ### Corporate Events
 
@@ -333,7 +326,7 @@ Grouped by category. See [Example workflows](#example-workflows) for the ones yo
 |------|-------------|:---:|
 | `get_recent_news` | Recent news headlines for a company (Google News), newest first, tagged by event type and importance | No |
 | `get_analyst_targets` | Consensus target price (mean/median/high/low, analyst count, rating split) + broker targets in recent headlines | No |
-| `get_forward_outlook` | Analyst EPS/revenue estimates (fiscal years and quarters) with revision trends and earnings surprises, order wins and capex filings, management guidance from the latest earnings call | No (`[ai]` for guidance) |
+| `get_forward_outlook` | Analyst EPS/revenue estimates (fiscal years and quarters) with revision trends and earnings surprises, order wins and capex filings |
 | `get_moat_signals` | Revenue share/rank and industry concentration (HHI), plus ROCE, margin and promoter-holding durability | No |
 | `get_commodity_prices` | International benchmark price, period moves, ≈INR price + exposed companies' symbols (incl. wheat; tobacco and wood pulp as exposure-only) | No |
 | `notebook_ai` | Save, read, and AI-summarize research notes locally | No |
@@ -351,26 +344,9 @@ Grouped by category. See [Example workflows](#example-workflows) for the ones yo
 
 ---
 
-## Document analysis
+## Documents
 
-Document analysis (`[ai]` extra) uses a local RAG pipeline:
-
-```
-ask_company_research("TCS", "What are the key risks?", year=2024)
-
-  1. Fetch PDF link from Screener.in / NSE
-  2. Download and parse with pdfplumber — two-column pages are split at the
-     gutter, rotated/mirrored decorative text is dropped
-  3. Chunk into 500-word overlapping segments
-  4. Embed with sentence-transformers (runs locally, no API key needed)
-  5. Store in ChromaDB (~/.screener-mcp/chroma_db/)
-  6. Semantic search, re-ranked: question keywords boosted, BRSR boilerplate
-     demoted (unless the question is about ESG), one hit per ~3-page window
-  7. Return the top excerpts, each trimmed to ~900 characters around the
-     question's terms, with document and page
-```
-
-Results are cached — the same report isn't re-downloaded or re-processed. Indexes built by an older version of the pipeline are rebuilt automatically on next use (from the cached PDF). Each document's `freshness` reports `last_indexed_at`, the PDF's `content_sha256`, its `etag` / `last_modified`, and `source_changed` (a HEAD check against the live PDF; `null` when the server gives no validators). If a report was revised or refiled, pass `force_reindex=True` to rebuild the index. The manifest lives at `~/.screener-mcp/index_manifest.json`.
+`get_document_list` lists annual-report and earnings-call transcript links from Screener.in / NSE. It does not download or search document contents.
 
 ---
 
@@ -575,8 +551,6 @@ screener-mcp/
     │   ├── nse_client.py           # NSE India API (announcements, filings)
     │   ├── history.py              # Year-by-year series, computed ROE / debt-to-equity, CAGR
     │   ├── valuation_history.py    # Year-end P/E and P/B from Screener's chart API
-    │   ├── rag.py                  # PDF → chunk → embed → query pipeline
-    │   └── vector_store.py         # ChromaDB wrapper
     ├── parsers/
     │   ├── company.py              # Screener.in company page parser
     │   └── screener.py             # Screen results parser

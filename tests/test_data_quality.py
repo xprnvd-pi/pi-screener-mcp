@@ -12,7 +12,6 @@ import pytest
 
 from screener_mcp import server
 from screener_mcp.core import company_page as cp
-from screener_mcp.core import rag
 from screener_mcp.core.company_page import Candidate, page_has_data, resolve_symbol, score_candidate
 from screener_mcp.core.envelope import ToolError, ToolResult, to_envelope
 from screener_mcp.core.indices import resolve_index, sector_index_for
@@ -430,28 +429,6 @@ def test_sector_index_mapping():
 
 
 # ─── bug #4: index freshness ──────────────────────────────────────────────────
-
-
-async def test_freshness_reports_unknown_for_legacy_index(tmp_path, monkeypatch):
-    monkeypatch.setattr(rag, "_MANIFEST_PATH", tmp_path / "manifest.json")
-    f = await rag.freshness("TCS_2024_annual", "https://x/ar.pdf")
-    assert f["last_indexed_at"] is None and f["source_changed"] is None
-
-
-async def test_freshness_reports_timestamp_hash_and_url_change(tmp_path, monkeypatch):
-    monkeypatch.setattr(rag, "_MANIFEST_PATH", tmp_path / "manifest.json")
-    rag._save_manifest_entry("TCS_2024_annual", {
-        "source_url": "https://x/ar.pdf",
-        "last_indexed_at": "2026-01-01T00:00:00+00:00",
-        "content_sha256": "abc",
-        "etag": None, "last_modified": None, "content_length": None,
-    })
-    same = await rag.freshness("TCS_2024_annual", "https://x/ar.pdf")
-    assert same["last_indexed_at"] == "2026-01-01T00:00:00+00:00"
-    assert same["content_sha256"] == "abc"
-    assert same["source_changed"] is None  # no validators recorded → can't tell
-    moved = await rag.freshness("TCS_2024_annual", "https://x/ar-revised.pdf")
-    assert moved["source_changed"] is True
 
 
 # ─── NSE-backed tools: failure must never look like "no data" ─────────────────

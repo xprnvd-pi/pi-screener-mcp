@@ -1,17 +1,14 @@
 """
 Peer comparison against Screener's Dec 2026 layout (issues #22, #25):
 inline peer table, "Broad Industry" breadcrumb, POST-only peers endpoint,
-"Other similar companies" rows without KPI cells, and the
-search_market_commentary call signature.
+"Other similar companies" rows without KPI cells.
 """
 
-import inspect
 from pathlib import Path
 
 from screener_mcp import server
 from screener_mcp.core import company_page as cp
 from screener_mcp.tools import company_tools as ct
-from screener_mcp.tools import documents
 
 PEERS = (Path(__file__).parent / "fixtures" / "tcs_peers_section.html").read_text(encoding="utf-8")
 
@@ -138,21 +135,6 @@ async def test_peers_endpoint_failure_is_reported_not_raised(monkeypatch):
     data, missing, reason = await ct.peers_data(page)
     assert missing == ["peers"] and data["rows"] == []
     assert "RuntimeError" in reason
-
-
-async def test_search_market_commentary_passes_matching_args(monkeypatch):
-    seen = {}
-
-    async def fake(question, symbols, top_k_per_symbol=3):
-        seen.update(question=question, symbols=symbols, top_k=top_k_per_symbol)
-        return "ok"
-
-    # the wrapper must call the implementation with arguments it accepts
-    inspect.signature(documents.search_market_commentary).bind("q", ["A"], 5)
-    monkeypatch.setattr(server, "_search_market_commentary", fake)
-    env = await server.search_market_commentary("raw material costs", ["ASIANPAINT"], 5)
-    assert env["status"] != "error", env
-    assert seen == {"question": "raw material costs", "symbols": ["ASIANPAINT"], "top_k": 5}
 
 
 # ─── Dec 20 layout: no checkbox column, company name in column 0 ─────────────

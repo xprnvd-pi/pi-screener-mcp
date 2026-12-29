@@ -1,7 +1,7 @@
 """
 Screener.in MCP Server — Indian Stock Research Assistant
 
-Tools exposed to Claude (30 total):
+Tools exposed to Claude (28 total):
   search_company              — find a company by name or symbol
   get_company_overview        — key ratios, about, price data
   get_financials              — P&L / Balance Sheet / Cash Flow / Ratios history (incl. P/E, P/B, ROE, D/E)
@@ -16,13 +16,11 @@ Tools exposed to Claude (30 total):
   get_analyst_targets         — consensus target price + broker targets in recent headlines
   get_relative_valuation      — P/E and ROCE vs industry median, up to 20 stocks at once
   get_moat_signals            — revenue share / rank / HHI + ROCE, margin, promoter durability
-  get_forward_outlook         — analyst estimates, order wins, capex filings, management guidance
+  get_forward_outlook         — analyst estimates, order wins, capex filings
   screen_by_theme             — pre-built thematic screens (criteria in the tool description)
   get_full_analysis           — ALL data for deep-dive reasoning
   analyze_red_flags           — rule-based red-flag checks over the full history
   get_document_list           — list annual reports and earnings call transcripts
-  ask_company_research        — semantic search over annual reports / earnings calls (all, one type, or one document)
-  search_market_commentary    — semantic search for a question across multiple companies' indexed documents
   get_company_announcements   — NSE corporate announcements, incl. credit and ESG rating actions and corporate actions
   get_bulk_deals              — NSE bulk deals by company, by investor name, or both
   get_insider_trading         — SEBI PIT promoter/KMP/designated-person trade disclosures
@@ -43,9 +41,6 @@ Setup:
     SCREENER_USERNAME=your@email.com
     SCREENER_PASSWORD=yourpassword
   Without credentials, public data only (some metrics may be hidden).
-
-  For document analysis (ask_company_research, search_market_commentary):
-    pip install pdfplumber sentence-transformers chromadb
 
 Run:
   python -m screener_mcp.server
@@ -96,11 +91,7 @@ from .tools.analysis_tools import (
     get_full_analysis as _full_analysis,
     get_red_flags as _red_flags,
 )
-from .tools.documents import (
-    get_document_list as _get_document_list,
-    ask_company_research as _ask_company_research,
-    search_market_commentary as _search_market_commentary,
-)
+from .tools.documents import get_document_list as _get_document_list
 from .tools.announcements import get_company_announcements as _get_announcements
 from .tools.shareholders import get_bulk_deals as _get_bulk_deals
 from .tools.insider_trading import get_insider_trading as _get_insider_trading
@@ -157,7 +148,7 @@ def _safe(result, ctx: "Context | None" = None):
         except asyncio.TimeoutError:
             return error_envelope(
                 f"Gave up after {_TOOL_TIMEOUT:.0f}s — the data source is slow or rate-limiting. Retry, or "
-                "narrow the request (smaller universe / max_candidates, include_earnings_call=False).",
+                "narrow the request (smaller universe / max_candidates).",
                 "timeout",
             )
         except ToolError as e:
@@ -241,7 +232,7 @@ mcp = ScreenerServer(
     "screener-mcp",
     title="Screener Stock Research",
     description="Indian stock research (BSE/NSE) powered by Screener.in: fundamentals, screens, "
-    "shareholding, filings and earnings-call search.",
+    "shareholding and filings.",
     version=__version__,
     website_url="https://github.com/LogeshR15/screener-mcp",
     icons=[Icon(src="https://logeshr15.github.io/screener-mcp/icon-192.png", mime_type="image/png", sizes=["192x192"])],
@@ -405,7 +396,7 @@ async def get_moat_signals(symbol: str) -> dict[str, Any]:
 
 
 @mcp.tool(annotations=_read_only("Forward Outlook"))
-async def get_forward_outlook(symbol: str, days: int = 180, include_earnings_call: bool = True, ctx: Context | None = None) -> dict[str, Any]:
+async def get_forward_outlook(symbol: str, days: int = 180, ctx: Context | None = None) -> dict[str, Any]:
     """
     Forward-looking inputs in one call, instead of extrapolating trailing data:
 
@@ -418,21 +409,14 @@ async def get_forward_outlook(symbol: str, days: int = 180, include_earnings_cal
       2. Order wins — NSE filings in the last `days` announcing orders,
          contracts, LoAs, with rupee values stated in the headline summed.
       3. Capex & expansion — filings about new capacity, plants, commissioning.
-      4. Management guidance — the most relevant passages from the latest
-         earnings call on guidance, order book / pipeline, and capex
-         (needs the [ai] extra; otherwise returns an install hint).
-
     Each part is independent — if one source is down the result is partial.
 
     symbol: NSE/BSE symbol or company name
     days: filing look-back (30-730, default 180)
-    include_earnings_call: set False to skip the transcript step (faster)
-
     Examples:
       get_forward_outlook("BEL")
-      get_forward_outlook("TCS", include_earnings_call=False)   # estimates + filings only
     """
-    return await _safe(_get_forward_outlook, ctx)(symbol, days, include_earnings_call)
+    return await _safe(_get_forward_outlook, ctx)(symbol, days)
 
 
 @mcp.tool(annotations=_read_only("52-Week-Low Candidates"))
@@ -774,7 +758,7 @@ async def analyze_red_flags(symbol: str, financial_type: str = "consolidated") -
     return await _safe(_red_flags)(symbol, financial_type)
 
 
-# ─── Document Analysis ────────────────────────────────────────────────────────
+# ─── Documents ────────────────────────────────────────────────────────
 
 @mcp.tool(annotations=_read_only("Get Document List"))
 async def get_document_list(symbol: str) -> dict[str, Any]:
@@ -785,80 +769,9 @@ async def get_document_list(symbol: str) -> dict[str, Any]:
 
     symbol: NSE/BSE symbol (e.g., "TCS", "INFY")
 
-    Use this to see which years/quarters ask_company_research can search.
     Annual reports are de-duplicated per year (a PDF is preferred over a .zip).
     """
     return await _safe(_get_document_list)(symbol)
-
-
-@mcp.tool(annotations=_read_only("Ask Company Research"))
-async def ask_company_research(
-    symbol: str,
-    question: str = "",
-    doc_type: str = "all",
-    year: int = 0,
-    quarter: str = "",
-    pdf_url: str = "",
-    max_annual_reports: int = 3,
-    max_earnings_calls: int = 4,
-    force_reindex: bool = False,
-    ctx: Context | None = None,
-) -> dict[str, Any]:
-    """
-    Ask a question over a company's annual reports and earnings-call
-    transcripts using semantic search — across all recent documents at once,
-    one document type, or a single document.
-
-      ask_company_research("TCS", "How has capex strategy evolved?")      # 3 ARs + 4 calls
-      ask_company_research("ITC", "Key regulatory risks", doc_type="annual_report")
-      ask_company_research("TCS", "Key risks", year=2024)                 # one annual report
-      ask_company_research("HDFCBANK", "NIM guidance", quarter="Q3FY25")  # one earnings call
-
-    Downloads and indexes the PDFs locally on first use (cached after that),
-    then returns the most relevant excerpts (each capped to ~900 characters,
-    with document and page) — BRSR/sustainability boilerplate is ranked down
-    unless the question is about ESG.
-
-    doc_type: "all" | "annual_report" | "earnings_call"
-    year: one annual report (e.g. 2024) — implies doc_type="annual_report"
-    quarter: one earnings call (e.g. "Q1FY26") — implies doc_type="earnings_call"
-    pdf_url: search this PDF directly (label it with year or quarter)
-    max_annual_reports / max_earnings_calls: how many recent documents to
-        include when no year/quarter is given
-    force_reindex: re-download and rebuild the index (see each document's
-        freshness.source_changed)
-
-    Requires the [ai] extra: pip install 'screener-mcp[ai]'
-    """
-    return await _safe(_ask_company_research, ctx)(
-        symbol, question, doc_type, year, quarter, pdf_url, max_annual_reports, max_earnings_calls, force_reindex,
-    )
-
-
-@mcp.tool(annotations=_read_only("Search Market Commentary"))
-async def search_market_commentary(
-    question: str,
-    symbols: list[str],
-    top_k_per_symbol: int = 3,
-    ctx: Context | None = None,
-) -> dict[str, Any]:
-    """
-    Semantic search for a question across MULTIPLE companies' already-indexed
-    documents at once — e.g. "which of these companies mentioned raw material
-    cost pressure in their recent earnings calls?"
-
-    Only searches documents already indexed via ask_company_research for
-    each symbol — it does NOT download new documents, so cost/latency stays bounded no matter how
-    many symbols are passed. Run ask_company_research(symbol, ...) first for
-    any symbol you want included that hasn't been indexed yet.
-
-    Requires: pip install pdfplumber sentence-transformers chromadb
-
-    Examples:
-      search_market_commentary("raw material cost pressure", ["TATASTEEL", "JSWSTEEL", "SAIL"])
-      search_market_commentary("management outlook on margins", ["ITC", "HINDUNILVR", "NESTLEIND"])
-    """
-    return await _safe(_search_market_commentary, ctx)(question, symbols, top_k_per_symbol)
 
 
 # ─── Corporate Actions & Events ────────────────────────────────────────────────
@@ -1266,8 +1179,8 @@ def deep_dive(symbol: str) -> str:
         f"1. get_full_analysis('{symbol}') for financials, ratios and shareholding.\n"
         f"2. analyze_red_flags('{symbol}') and get_moat_signals('{symbol}').\n"
         f"3. get_relative_valuation(['{symbol}']) and get_forward_outlook('{symbol}').\n"
-        f"4. ask_company_research('{symbol}', ...) on any red flag or guidance question "
-        "before treating it as settled.\n"
+        f"4. get_document_list('{symbol}') to find annual reports / earnings calls "
+        "on any red flag or guidance question.\n"
         "Summarise: business quality, growth, balance sheet, governance, valuation vs "
         "industry, key risks, and what would change the view. Cite the numbers you used."
     )
