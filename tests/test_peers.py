@@ -6,7 +6,6 @@ inline peer table, "Broad Industry" breadcrumb, POST-only peers endpoint,
 
 from pathlib import Path
 
-from screener_mcp import server
 from screener_mcp.core import company_page as cp
 from screener_mcp.tools import company_tools as ct
 

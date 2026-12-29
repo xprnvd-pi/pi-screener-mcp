@@ -12,7 +12,7 @@ import re
 from bs4 import BeautifulSoup
 
 from ..core.company_page import fetch_company_page
-from ..core.envelope import ToolError, ToolResult
+from ..core.envelope import ToolResult
 from ..core.nse_client import NSEError, get_nse_client
 
 logger = logging.getLogger(__name__)
