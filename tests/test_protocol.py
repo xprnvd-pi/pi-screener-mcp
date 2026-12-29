@@ -37,7 +37,14 @@ async def test_annotations_mark_write_tools():
     async with Client(server.mcp) as client:
         tools = {t.name: t for t in (await client.list_tools()).tools}
         assert tools["search_company"].annotations.read_only_hint is True
-        assert tools["search_company"].annotations.read_only_hint is True
+        # These fetch price history, which writes the on-disk price cache
+        # (core/technicals.py), so they must not claim to be read-only. The
+        # cache write is non-destructive and idempotent.
+        for name in ("screen_stocks", "get_52_week_low_candidates",
+                     "compare_to_sector", "get_company_overview"):
+            ann = tools[name].annotations
+            assert ann.read_only_hint is False, name
+            assert ann.destructive_hint is False, name
 
 
 async def test_error_envelope_sets_is_error(monkeypatch):

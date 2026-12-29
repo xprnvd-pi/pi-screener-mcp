@@ -189,6 +189,15 @@ def _read_only(title: str) -> ToolAnnotations:
     return ToolAnnotations(title=title, read_only_hint=True, open_world_hint=True)
 
 
+def _writes_price_cache(title: str) -> ToolAnnotations:
+    """Annotations for a fetch tool that also writes the on-disk price cache
+    (core/technicals.py `_cache_put`, under ~/.screener-mcp/price_cache/).
+
+    The write only caches the fetched payload — it is not destructive."""
+    return ToolAnnotations(title=title, read_only_hint=False, destructive_hint=False,
+                           idempotent_hint=True, open_world_hint=True)
+
+
 class ScreenerServer(MCPServer):
     """MCPServer that flags error envelopes as tool errors on the wire.
 
@@ -253,7 +262,7 @@ async def search_company(query: str) -> dict[str, Any]:
     return await _safe(_search_company)(query)
 
 
-@mcp.tool(annotations=_read_only("Screen Stocks"))
+@mcp.tool(annotations=_writes_price_cache("Screen Stocks"))
 async def screen_stocks(
     query: str,
     limit: int = 25,
@@ -398,7 +407,7 @@ async def get_forward_outlook(symbol: str, days: int = 180, ctx: Context | None 
     return await _safe(_get_forward_outlook, ctx)(symbol, days)
 
 
-@mcp.tool(annotations=_read_only("52-Week-Low Candidates"))
+@mcp.tool(annotations=_writes_price_cache("52-Week-Low Candidates"))
 async def get_52_week_low_candidates(
     min_roce: float = 15,
     max_debt_to_equity: float = 0.5,
@@ -431,7 +440,7 @@ async def get_52_week_low_candidates(
     )
 
 
-@mcp.tool(annotations=_read_only("Compare To Sector"))
+@mcp.tool(annotations=_writes_price_cache("Compare To Sector"))
 async def compare_to_sector(symbol: str, days: int = 30, benchmark: str = "") -> dict[str, Any]:
     """
     Has this stock fallen (or risen) more or less than its sector and the
@@ -539,7 +548,7 @@ screen_by_theme = mcp.tool(annotations=_read_only("Screen By Theme"))(
 
 # ─── Company Deep Dive ─────────────────────────────────────────────────────────
 
-@mcp.tool(annotations=_read_only("Get Company Overview"))
+@mcp.tool(annotations=_writes_price_cache("Get Company Overview"))
 async def get_company_overview(symbol: str, financial_type: str = "consolidated") -> dict[str, Any]:
     """
     Get a company's key ratios, current price, 52-week range, and about section.
