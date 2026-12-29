@@ -1,14 +1,14 @@
 """
 Screener.in MCP Server — Indian Stock Research Assistant
 
-Tools exposed to Claude (30 total):
+Tools exposed to Claude (23 total):
   search_company              — find a company by name or symbol
   get_company_overview        — key ratios, about, price data
   get_financials              — P&L / Balance Sheet / Cash Flow / Ratios history (incl. P/E, P/B, ROE, D/E)
   get_quarterly_results       — quarterly results (8 by default, up to all the page shows)
   get_shareholding_pattern    — holding trends by category, promoter group and pledge assessment
   get_peer_comparison         — peer comparison table
-  compare_companies           — 2-6 companies side by side (JSON + interactive dashboard)
+  compare_companies           — 2-6 companies side by side
   screen_stocks               — Screener.in query + technical clauses, AND/OR/parentheses, junk filtering
   get_52_week_low_candidates  — quality stocks near their 52-week low, in one call
   compare_to_sector           — stock's move vs its sector index and Nifty 50
@@ -16,36 +16,25 @@ Tools exposed to Claude (30 total):
   get_analyst_targets         — consensus target price + broker targets in recent headlines
   get_relative_valuation      — P/E and ROCE vs industry median, up to 20 stocks at once
   get_moat_signals            — revenue share / rank / HHI + ROCE, margin, promoter durability
-  get_forward_outlook         — analyst estimates, order wins, capex filings, management guidance
+  get_forward_outlook         — analyst estimates, order wins, capex filings
   screen_by_theme             — pre-built thematic screens (criteria in the tool description)
   get_full_analysis           — ALL data for deep-dive reasoning
   analyze_red_flags           — rule-based red-flag checks over the full history
   get_document_list           — list annual reports and earnings call transcripts
-  ask_company_research        — semantic search over annual reports / earnings calls (all, one type, or one document)
-  search_market_commentary    — semantic search for a question across multiple companies' indexed documents
   get_company_announcements   — NSE corporate announcements, incl. credit and ESG rating actions and corporate actions
   get_bulk_deals              — NSE bulk deals by company, by investor name, or both
   get_insider_trading         — SEBI PIT promoter/KMP/designated-person trade disclosures
   get_commodity_prices        — international benchmark price + exposed Indian companies
-  notebook_ai                 — save and summarize investment research notes
-  add_portfolio_stock         — add/merge a holding into your local portfolio
-  update_portfolio_stock      — correct quantity/avg price on an existing holding
-  remove_portfolio_stock      — remove a holding entirely
-  get_portfolio                — view holdings with live P&L and weights
 
 Resources:
   screener://analyst-guide    — how to use this assistant
   screener://query-syntax     — Screener query language reference
-  ui://screener/stock-comparison.html — interactive dashboard (MCP App) for compare_companies
 
 Setup:
   Set environment variables:
     SCREENER_USERNAME=your@email.com
     SCREENER_PASSWORD=yourpassword
   Without credentials, public data only (some metrics may be hidden).
-
-  For document analysis (ask_company_research, search_market_commentary):
-    pip install pdfplumber sentence-transformers chromadb
 
 Run:
   python -m screener_mcp.server
@@ -55,9 +44,7 @@ Run:
 import asyncio
 import httpx
 import os
-import re
 from typing import Any
-from pathlib import Path
 from importlib.metadata import PackageNotFoundError, version as _pkg_version
 
 from mcp.server.mcpserver import Context, MCPServer
@@ -72,7 +59,6 @@ from .tools.company_tools import (
     get_shareholding as _get_shareholding,
     get_peers as _get_peers,
     compare_companies as _compare,
-    dashboard_rows as _dashboard_rows,
 )
 from .tools.screening_tools import (
     screen_stocks as _screen,
@@ -96,22 +82,11 @@ from .tools.analysis_tools import (
     get_full_analysis as _full_analysis,
     get_red_flags as _red_flags,
 )
-from .tools.documents import (
-    get_document_list as _get_document_list,
-    ask_company_research as _ask_company_research,
-    search_market_commentary as _search_market_commentary,
-)
+from .tools.documents import get_document_list as _get_document_list
 from .tools.announcements import get_company_announcements as _get_announcements
 from .tools.shareholders import get_bulk_deals as _get_bulk_deals
 from .tools.insider_trading import get_insider_trading as _get_insider_trading
 from .tools.commodities import get_commodity_prices as _get_commodity_prices
-from .tools.notebook import notebook_ai as _notebook_ai
-from .tools.portfolio import (
-    add_portfolio_stock as _add_portfolio_stock,
-    update_portfolio_stock as _update_portfolio_stock,
-    remove_portfolio_stock as _remove_portfolio_stock,
-    get_portfolio as _get_portfolio,
-)
 
 # Hard ceiling per tool call, so a hung upstream can't stall the conversation.
 _TOOL_TIMEOUT = float(os.getenv("SCREENER_TOOL_TIMEOUT", "240"))
@@ -157,7 +132,7 @@ def _safe(result, ctx: "Context | None" = None):
         except asyncio.TimeoutError:
             return error_envelope(
                 f"Gave up after {_TOOL_TIMEOUT:.0f}s — the data source is slow or rate-limiting. Retry, or "
-                "narrow the request (smaller universe / max_candidates, include_earnings_call=False).",
+                "narrow the request (smaller universe / max_candidates).",
                 "timeout",
             )
         except ToolError as e:
@@ -196,11 +171,6 @@ def _safe(result, ctx: "Context | None" = None):
     return wrapper
 
 
-_UI_DIR = Path(__file__).parent / "ui"
-STOCK_COMPARISON_WIDGET_URI = "ui://screener/stock-comparison.html"
-MCP_APP_MIME_TYPE = "text/html;profile=mcp-app"
-
-
 try:
     __version__ = _pkg_version("screener-mcp")
 except PackageNotFoundError:  # running from a source checkout without install
@@ -208,7 +178,7 @@ except PackageNotFoundError:  # running from a source checkout without install
 
 # Network settings for the streamable-http transport (ignored on stdio).
 # Loopback by default: a bare HTTP server has no auth, so binding to all
-# interfaces must be an explicit opt-in (the Docker image sets MCP_HOST).
+# interfaces must be an explicit opt-in (set MCP_HOST explicitly).
 HTTP_HOST = os.getenv("MCP_HOST", "127.0.0.1")
 # Prefer generic PORT/MCP_PORT env vars used by most hosts (Render, Railway, Fly.io, etc.).
 HTTP_PORT = int(os.getenv("PORT") or os.getenv("MCP_PORT") or "8000")
@@ -217,6 +187,15 @@ HTTP_PORT = int(os.getenv("PORT") or os.getenv("MCP_PORT") or "8000")
 def _read_only(title: str) -> ToolAnnotations:
     """Annotations for a tool that only fetches data from external sources."""
     return ToolAnnotations(title=title, read_only_hint=True, open_world_hint=True)
+
+
+def _writes_price_cache(title: str) -> ToolAnnotations:
+    """Annotations for a fetch tool that also writes the on-disk price cache
+    (core/technicals.py `_cache_put`, under ~/.screener-mcp/price_cache/).
+
+    The write only caches the fetched payload — it is not destructive."""
+    return ToolAnnotations(title=title, read_only_hint=False, destructive_hint=False,
+                           idempotent_hint=True, open_world_hint=True)
 
 
 class ScreenerServer(MCPServer):
@@ -241,7 +220,7 @@ mcp = ScreenerServer(
     "screener-mcp",
     title="Screener Stock Research",
     description="Indian stock research (BSE/NSE) powered by Screener.in: fundamentals, screens, "
-    "shareholding, filings and earnings-call search.",
+    "shareholding and filings.",
     version=__version__,
     website_url="https://github.com/LogeshR15/screener-mcp",
     icons=[Icon(src="https://logeshr15.github.io/screener-mcp/icon-192.png", mime_type="image/png", sizes=["192x192"])],
@@ -283,7 +262,7 @@ async def search_company(query: str) -> dict[str, Any]:
     return await _safe(_search_company)(query)
 
 
-@mcp.tool(annotations=_read_only("Screen Stocks"))
+@mcp.tool(annotations=_writes_price_cache("Screen Stocks"))
 async def screen_stocks(
     query: str,
     limit: int = 25,
@@ -405,7 +384,7 @@ async def get_moat_signals(symbol: str) -> dict[str, Any]:
 
 
 @mcp.tool(annotations=_read_only("Forward Outlook"))
-async def get_forward_outlook(symbol: str, days: int = 180, include_earnings_call: bool = True, ctx: Context | None = None) -> dict[str, Any]:
+async def get_forward_outlook(symbol: str, days: int = 180, ctx: Context | None = None) -> dict[str, Any]:
     """
     Forward-looking inputs in one call, instead of extrapolating trailing data:
 
@@ -418,24 +397,17 @@ async def get_forward_outlook(symbol: str, days: int = 180, include_earnings_cal
       2. Order wins — NSE filings in the last `days` announcing orders,
          contracts, LoAs, with rupee values stated in the headline summed.
       3. Capex & expansion — filings about new capacity, plants, commissioning.
-      4. Management guidance — the most relevant passages from the latest
-         earnings call on guidance, order book / pipeline, and capex
-         (needs the [ai] extra; otherwise returns an install hint).
-
     Each part is independent — if one source is down the result is partial.
 
     symbol: NSE/BSE symbol or company name
     days: filing look-back (30-730, default 180)
-    include_earnings_call: set False to skip the transcript step (faster)
-
     Examples:
       get_forward_outlook("BEL")
-      get_forward_outlook("TCS", include_earnings_call=False)   # estimates + filings only
     """
-    return await _safe(_get_forward_outlook, ctx)(symbol, days, include_earnings_call)
+    return await _safe(_get_forward_outlook, ctx)(symbol, days)
 
 
-@mcp.tool(annotations=_read_only("52-Week-Low Candidates"))
+@mcp.tool(annotations=_writes_price_cache("52-Week-Low Candidates"))
 async def get_52_week_low_candidates(
     min_roce: float = 15,
     max_debt_to_equity: float = 0.5,
@@ -468,7 +440,7 @@ async def get_52_week_low_candidates(
     )
 
 
-@mcp.tool(annotations=_read_only("Compare To Sector"))
+@mcp.tool(annotations=_writes_price_cache("Compare To Sector"))
 async def compare_to_sector(symbol: str, days: int = 30, benchmark: str = "") -> dict[str, Any]:
     """
     Has this stock fallen (or risen) more or less than its sector and the
@@ -576,7 +548,7 @@ screen_by_theme = mcp.tool(annotations=_read_only("Screen By Theme"))(
 
 # ─── Company Deep Dive ─────────────────────────────────────────────────────────
 
-@mcp.tool(annotations=_read_only("Get Company Overview"))
+@mcp.tool(annotations=_writes_price_cache("Get Company Overview"))
 async def get_company_overview(symbol: str, financial_type: str = "consolidated") -> dict[str, Any]:
     """
     Get a company's key ratios, current price, 52-week range, and about section.
@@ -696,20 +668,14 @@ async def get_peer_comparison(symbol: str, financial_type: str = "consolidated")
     return await _safe(_get_peers)(symbol, financial_type)
 
 
-@mcp.tool(
-    annotations=_read_only("Compare Companies"),
-    # "ui/resourceUri" is the older flat key some hosts still read
-    meta={"ui": {"resourceUri": STOCK_COMPARISON_WIDGET_URI}, "ui/resourceUri": STOCK_COMPARISON_WIDGET_URI},
-)
+@mcp.tool(annotations=_read_only("Compare Companies"))
 async def compare_companies(symbols: list[str] | str, financial_type: str = "consolidated", ctx: Context | None = None) -> dict[str, Any]:
     """
     Side-by-side comparison of 2 to 6 companies: price, market cap, P/E,
     book value, ROCE, ROE, debt-to-equity, dividend yield, 52-week range,
     plus point-in-time red-flag checks per company.
 
-    Hosts that support MCP Apps (e.g. Claude Desktop) also render an
-    interactive dashboard with the best value in each row highlighted; every
-    host gets the same data as JSON in data.companies.
+    Returns the companies as JSON in data.companies.
 
     symbols: list (["ITC", "HINDUNILVR", "NESTLEIND"]) or comma-separated
              string ("TCS,INFY,WIPRO"). Company names and near-miss symbols
@@ -720,11 +686,7 @@ async def compare_companies(symbols: list[str] | str, financial_type: str = "con
       compare_companies(["ITC", "HINDUNILVR"])
       compare_companies("TCS,INFY,WIPRO,HCLTECH")
     """
-    env = await _safe(_compare, ctx)(symbols, financial_type)
-    # The dashboard reads `stocks` / `count` at the top level of the result.
-    data = env.get("data") or {}
-    stocks = _dashboard_rows(data) if data else []
-    return {**env, "stocks": stocks, "count": len(data.get("companies", []))}
+    return await _safe(_compare, ctx)(symbols, financial_type)
 
 
 # ─── Analysis Tools ────────────────────────────────────────────────────────────
@@ -774,7 +736,7 @@ async def analyze_red_flags(symbol: str, financial_type: str = "consolidated") -
     return await _safe(_red_flags)(symbol, financial_type)
 
 
-# ─── Document Analysis ────────────────────────────────────────────────────────
+# ─── Documents ────────────────────────────────────────────────────────
 
 @mcp.tool(annotations=_read_only("Get Document List"))
 async def get_document_list(symbol: str) -> dict[str, Any]:
@@ -785,80 +747,9 @@ async def get_document_list(symbol: str) -> dict[str, Any]:
 
     symbol: NSE/BSE symbol (e.g., "TCS", "INFY")
 
-    Use this to see which years/quarters ask_company_research can search.
     Annual reports are de-duplicated per year (a PDF is preferred over a .zip).
     """
     return await _safe(_get_document_list)(symbol)
-
-
-@mcp.tool(annotations=_read_only("Ask Company Research"))
-async def ask_company_research(
-    symbol: str,
-    question: str = "",
-    doc_type: str = "all",
-    year: int = 0,
-    quarter: str = "",
-    pdf_url: str = "",
-    max_annual_reports: int = 3,
-    max_earnings_calls: int = 4,
-    force_reindex: bool = False,
-    ctx: Context | None = None,
-) -> dict[str, Any]:
-    """
-    Ask a question over a company's annual reports and earnings-call
-    transcripts using semantic search — across all recent documents at once,
-    one document type, or a single document.
-
-      ask_company_research("TCS", "How has capex strategy evolved?")      # 3 ARs + 4 calls
-      ask_company_research("ITC", "Key regulatory risks", doc_type="annual_report")
-      ask_company_research("TCS", "Key risks", year=2024)                 # one annual report
-      ask_company_research("HDFCBANK", "NIM guidance", quarter="Q3FY25")  # one earnings call
-
-    Downloads and indexes the PDFs locally on first use (cached after that),
-    then returns the most relevant excerpts (each capped to ~900 characters,
-    with document and page) — BRSR/sustainability boilerplate is ranked down
-    unless the question is about ESG.
-
-    doc_type: "all" | "annual_report" | "earnings_call"
-    year: one annual report (e.g. 2024) — implies doc_type="annual_report"
-    quarter: one earnings call (e.g. "Q1FY26") — implies doc_type="earnings_call"
-    pdf_url: search this PDF directly (label it with year or quarter)
-    max_annual_reports / max_earnings_calls: how many recent documents to
-        include when no year/quarter is given
-    force_reindex: re-download and rebuild the index (see each document's
-        freshness.source_changed)
-
-    Requires the [ai] extra: pip install 'screener-mcp[ai]'
-    """
-    return await _safe(_ask_company_research, ctx)(
-        symbol, question, doc_type, year, quarter, pdf_url, max_annual_reports, max_earnings_calls, force_reindex,
-    )
-
-
-@mcp.tool(annotations=_read_only("Search Market Commentary"))
-async def search_market_commentary(
-    question: str,
-    symbols: list[str],
-    top_k_per_symbol: int = 3,
-    ctx: Context | None = None,
-) -> dict[str, Any]:
-    """
-    Semantic search for a question across MULTIPLE companies' already-indexed
-    documents at once — e.g. "which of these companies mentioned raw material
-    cost pressure in their recent earnings calls?"
-
-    Only searches documents already indexed via ask_company_research for
-    each symbol — it does NOT download new documents, so cost/latency stays bounded no matter how
-    many symbols are passed. Run ask_company_research(symbol, ...) first for
-    any symbol you want included that hasn't been indexed yet.
-
-    Requires: pip install pdfplumber sentence-transformers chromadb
-
-    Examples:
-      search_market_commentary("raw material cost pressure", ["TATASTEEL", "JSWSTEEL", "SAIL"])
-      search_market_commentary("management outlook on margins", ["ITC", "HINDUNILVR", "NESTLEIND"])
-    """
-    return await _safe(_search_market_commentary, ctx)(question, symbols, top_k_per_symbol)
 
 
 # ─── Corporate Actions & Events ────────────────────────────────────────────────
@@ -970,116 +861,6 @@ async def get_commodity_prices(commodity: str, years: int = 5) -> dict[str, Any]
       get_commodity_prices("gold")
     """
     return await _safe(_get_commodity_prices)(commodity, years)
-
-
-# ─── Research Notebook ────────────────────────────────────────────────────────
-
-@mcp.tool(annotations=ToolAnnotations(title='Notebook AI (Research Notes)', read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=False))
-async def notebook_ai(
-    action: str,
-    symbol: str = "",
-    content: str = "",
-    note_id: str = "",
-) -> dict[str, Any]:
-    """
-    Save, read, and AI-summarize your investment research notes locally.
-
-    Notes are stored in ~/.screener-mcp/notebooks/ — persists across sessions.
-
-    action:
-      "create"    — new note (requires symbol + content)
-      "append"    — add to existing note (requires note_id + content)
-      "read"      — read a note (requires note_id)
-      "list"      — list all notes (optional symbol filter)
-      "summarize" — AI-structured summary of all notes for a symbol
-      "delete"    — delete a note (requires note_id)
-
-    Examples:
-      notebook_ai("create", symbol="TCS", content="Q3 results strong — revenue beat...")
-      notebook_ai("append", note_id="a1b2c3d4", content="Met management — bullish on BFSI...")
-      notebook_ai("list", symbol="TCS")
-      notebook_ai("summarize", symbol="TCS")
-      notebook_ai("read", note_id="a1b2c3d4")
-    """
-    return await _safe(_notebook_ai)(action, symbol or None, content or None, note_id or None)
-
-
-# ─── Portfolio ──────────────────────────────────────────────────────────────────
-
-@mcp.tool(annotations=ToolAnnotations(title='Add Portfolio Stock', read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False))
-async def add_portfolio_stock(symbol: str, quantity: float, avg_price: float) -> dict[str, Any]:
-    """
-    Add a holding to your local portfolio (~/.screener-mcp/portfolio.json).
-
-    If you already hold this symbol, the new lot merges into the existing
-    position with a quantity-weighted average price — like a real broker
-    ledger, buying more at a different price updates your average cost
-    rather than overwriting it.
-
-    symbol: NSE/BSE symbol (e.g., "RELIANCE")
-    quantity: number of shares in this lot
-    avg_price: price per share for this lot
-
-    Examples:
-      add_portfolio_stock("RELIANCE", quantity=10, avg_price=1350)
-      add_portfolio_stock("TCS", quantity=5, avg_price=3800)
-    """
-    return await _safe(_add_portfolio_stock)(symbol, quantity, avg_price)
-
-
-@mcp.tool(annotations=ToolAnnotations(title='Update Portfolio Stock', read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False))
-async def update_portfolio_stock(
-    symbol: str,
-    quantity: float = 0.0,
-    avg_price: float = 0.0,
-) -> dict[str, Any]:
-    """
-    Overwrite quantity and/or average price for an existing holding — e.g.
-    after a partial sell (set the new remaining quantity) or to correct
-    your recorded cost basis.
-
-    Use `add_portfolio_stock` instead for a new buy lot — it recalculates
-    the average price for you rather than replacing it.
-
-    symbol: NSE/BSE symbol already in your portfolio
-    quantity: new total share count (0 = leave unchanged)
-    avg_price: new average price (0 = leave unchanged)
-
-    Examples:
-      update_portfolio_stock("RELIANCE", quantity=5)   # sold half
-      update_portfolio_stock("TCS", avg_price=3750)     # correct cost basis
-    """
-    return await _safe(_update_portfolio_stock)(
-        symbol,
-        quantity if quantity else None,
-        avg_price if avg_price else None,
-    )
-
-
-@mcp.tool(annotations=ToolAnnotations(title='Remove Portfolio Stock', read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False))
-async def remove_portfolio_stock(symbol: str) -> dict[str, Any]:
-    """
-    Remove a holding entirely from the portfolio (full exit).
-
-    Examples:
-      remove_portfolio_stock("YESBANK")
-    """
-    return await _safe(_remove_portfolio_stock)(symbol)
-
-
-@mcp.tool(annotations=_read_only("Get Portfolio"))
-async def get_portfolio() -> dict[str, Any]:
-    """
-    View your portfolio with live prices, P&L, and per-holding weight.
-
-    Fetches the current price for each holding from Screener.in and computes
-    invested value, current value, gain/loss (₹ and %), and each position's
-    weight in the total portfolio.
-
-    Examples:
-      get_portfolio()
-    """
-    return await _safe(_get_portfolio)()
 
 
 # ─── Resources ────────────────────────────────────────────────────────────────
@@ -1213,40 +994,6 @@ Profit growth 5Years > 20 AND Sales growth 5Years > 20 AND Return on capital emp
 """
 
 
-# ─── MCP App UI Resource ──────────────────────────────────────────────────────
-
-# The widget runs in the host's sandboxed iframe, whose CSP blocks CDN script
-# loads, so the MCP Apps runtime (vendored in ui/) is inlined into the HTML.
-# Its trailing ES `export {...}` is rewritten to a `globalThis.ExtApps` global
-# because the inlined code runs as a classic block inside the module script.
-def _inline_ext_apps(html: str) -> str:
-    bundle = (_UI_DIR / "ext-apps-app-with-deps.js").read_text(encoding="utf-8")
-
-    def to_global(m: re.Match) -> str:
-        pairs = []
-        for part in m.group(1).split(","):
-            local, _, exported = (x.strip() for x in part.partition(" as "))
-            pairs.append(f"{exported or local}:{local}")
-        return "globalThis.ExtApps={" + ",".join(pairs) + "};"
-
-    bundle = re.sub(r"export\{([^}]+)\};?\s*$", to_global, bundle)
-    return html.replace("/*__EXT_APPS_BUNDLE__*/", bundle)
-
-
-_stock_comparison_html = _inline_ext_apps((_UI_DIR / "stock_comparison.html").read_text(encoding="utf-8"))
-
-
-@mcp.resource(
-    STOCK_COMPARISON_WIDGET_URI,
-    name="Stock Comparison Dashboard",
-    description="Interactive dashboard rendered for compare_companies results.",
-    mime_type=MCP_APP_MIME_TYPE,
-)
-def stock_comparison_ui() -> str:
-    """Stock Comparison Dashboard — interactive UI for comparing multiple stocks."""
-    return _stock_comparison_html
-
-
 @mcp.custom_route("/health", methods=["GET"])
 async def health_check(request):
     """Plain HTTP health check for platforms that poll a non-MCP endpoint
@@ -1266,8 +1013,8 @@ def deep_dive(symbol: str) -> str:
         f"1. get_full_analysis('{symbol}') for financials, ratios and shareholding.\n"
         f"2. analyze_red_flags('{symbol}') and get_moat_signals('{symbol}').\n"
         f"3. get_relative_valuation(['{symbol}']) and get_forward_outlook('{symbol}').\n"
-        f"4. ask_company_research('{symbol}', ...) on any red flag or guidance question "
-        "before treating it as settled.\n"
+        f"4. get_document_list('{symbol}') to find annual reports / earnings calls "
+        "on any red flag or guidance question.\n"
         "Summarise: business quality, growth, balance sheet, governance, valuation vs "
         "industry, key risks, and what would change the view. Cite the numbers you used."
     )

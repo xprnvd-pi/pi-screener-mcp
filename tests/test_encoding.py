@@ -1,8 +1,7 @@
 """
 Regression test for issue #18: on Windows the default text encoding is cp1252,
-so any read_text()/write_text()/open() without an explicit encoding crashes on
-the bundled UI JS (non-ASCII bytes) and mangles non-ASCII portfolio/notebook
-data. Every text file access in the package must pass encoding="utf-8".
+so any read_text()/write_text()/open() without an explicit encoding mangles
+non-ASCII data. Every text file access in the package must pass encoding="utf-8".
 """
 
 import ast
@@ -41,9 +40,3 @@ def test_text_io_specifies_utf8(path):
     missing = list(_calls_missing_encoding(path))
     assert not missing, f"{path.name}: text I/O without encoding= at lines {missing}"
 
-
-def test_ui_assets_decode_as_utf8():
-    # The bundle that triggered #18 must decode cleanly as UTF-8.
-    for asset in (SRC / "ui").glob("*"):
-        if asset.suffix in (".js", ".html"):
-            asset.read_text(encoding="utf-8")

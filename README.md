@@ -4,6 +4,8 @@
 
 An MCP (Model Context Protocol) server that gives Claude live access to [Screener.in](https://www.screener.in), NSE, and MCX data — turning Claude into a research assistant for Indian stocks.
 
+> **Stripped fork (xprnvd-pi):** this fork of `LogeshR15/screener-mcp` at upstream `v0.6.0` (`b9542ee`) is local-only and core-tools-only. Removed: the `[ai]` RAG document-analysis tools (and pdfplumber/chromadb/sentence-transformers), the Docker HTTP deployment, the MCP-Apps dashboard widget, and the portfolio/notebook trackers. Install from a local clone (`pip install -e .`); do not install this from PyPI.
+
 [![PyPI](https://img.shields.io/pypi/v/screener-mcp)](https://pypi.org/project/screener-mcp/)
 [![Python](https://img.shields.io/pypi/pyversions/screener-mcp)](https://pypi.org/project/screener-mcp/)
 [![CI](https://github.com/LogeshR15/screener-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/LogeshR15/screener-mcp/actions/workflows/ci.yml)
@@ -11,7 +13,7 @@ An MCP (Model Context Protocol) server that gives Claude live access to [Screene
 
 [Report an issue](https://github.com/LogeshR15/screener-mcp/issues) · [LinkedIn](https://linkedin.com/in/logesh-ramasamy/) · logeshl2003@gmail.com
 
-`screener-mcp` connects Claude (Claude Code, Claude Desktop, or any MCP client) to Indian equity data: company financials, stock screening, annual reports, earnings calls, corporate announcements, and a local portfolio tracker. Point Claude at a company or a screen, and it does the research using real, current data instead of its training-data knowledge of the stock.
+`screener-mcp` connects Claude (Claude Code, Claude Desktop, or any MCP client) to Indian equity data: company financials, stock screening, corporate announcements. Point Claude at a company or a screen, and it does the research using real, current data instead of its training-data knowledge of the stock.
 
 ---
 
@@ -23,13 +25,11 @@ An MCP (Model Context Protocol) server that gives Claude live access to [Screene
 "Quality stocks within 10% of their 52-week low"
 "Has MSUMI fallen more than the auto sector over the last 60 days?"
 "What are analysts' target prices for TMPV, and what's the latest news?"
-"Summarize the key risks from Reliance's 2024 annual report"
-"What did TCS management say about margins in Q3FY25?"
+"List Reliance's annual reports and filings"
+"What are analysts' target prices for TMPV?"
 "What are the red flags in Asian Paints?"
 "Show me recent NSE announcements for HDFCBANK"
 "Find recent bulk deals in a stock"
-"Track my portfolio and show live P&L"
-"Save a research note on TITAN — strong Q3, watch margins"
 ```
 
 ---
@@ -39,19 +39,12 @@ An MCP (Model Context Protocol) server that gives Claude live access to [Screene
 Requires [uv](https://github.com/astral-sh/uv) — `pip install uv` or `brew install uv`.
 
 ```bash
-uvx --from 'screener-mcp[ai]' python -c "import screener_mcp"   # one-time download, a few minutes
-claude mcp add screener -s user -- uvx --from 'screener-mcp[ai]' screener-mcp
+git clone git@github.com:xprnvd-pi/pi-screener-mcp.git
+cd pi-screener-mcp
+python3.11 -m venv .venv && source .venv/bin/activate
+pip install -e .
+claude mcp add screener -s user -- "$PWD/.venv/bin/screener-mcp"
 ```
-
-This installs the full server, including document analysis (annual reports, earnings calls). If you only need company research and stock screening, drop the extra for a much lighter install:
-
-```bash
-claude mcp add screener -s user -- uvx screener-mcp
-```
-
-> **Core vs. `[ai]`:** the base package covers company data, screening, NSE announcements, and portfolio tracking. The `[ai]` extra adds `pdfplumber`, `chromadb`, and `sentence-transformers` (via torch: ~1–2GB on macOS, up to ~6GB on Linux where the CUDA build of torch is pulled) to power `ask_company_research` and `search_market_commentary` (and the management-guidance part of `get_forward_outlook`). Without it, those tools return a "not installed" error — everything else works normally.
->
-> **First `[ai]` install timing out?** Claude Code checks the server right after `claude mcp add`, and the first `uvx` run has to download the whole `[ai]` stack (about 5 minutes on a clean Linux machine). That is longer than Claude Code waits, so the add can report a failed connection even though nothing is wrong. Run the `uvx ... python -c` line above first so the download is cached, or restart Claude Code once it finishes. You can also raise the startup timeout with `MCP_TIMEOUT=600000 claude` (milliseconds).
 
 Using Claude Desktop instead of Claude Code? See [Claude Desktop setup](#claude-desktop).
 
@@ -82,13 +75,12 @@ If these return real data, the server is working end to end.
 - **Stock screening** — custom Screener.in-style queries with `AND` / `OR` / parentheses, pre-built thematic screens (sector themes start from the companies actually in the sector), and technical clauses (52-week distance, RSI, DMA, volume spikes). Junk rows are filtered out by default. Fundamental screens need a free Screener.in login; technical-only screens don't
 - **Price-action context** — quality stocks near 52-week lows in one call, and a stock's move vs its sector index and the Nifty 50
 - **Valuation & quality context** — P/E and ROCE vs the industry median for up to 20 stocks at once, and moat proxies: revenue share, rank, industry concentration, and how durable returns and margins have been
-- **Forward-looking & Street view** — analyst EPS/revenue estimates and target prices, order wins and capex filings, management guidance from earnings calls, and recent news
-- **Document analysis** — ask questions over annual reports and earnings call transcripts using a local RAG pipeline
+- **Forward-looking & Street view** — analyst EPS/revenue estimates and target prices, order wins and capex filings, and recent news
+- **Document listing** — list annual reports and filings (returned as links; this fork does not download or parse PDFs)
 - **Corporate events** — NSE announcements (incl. credit and ESG rating actions), bulk deals by company or investor, insider trading disclosures
-- **Market & research** — commodity price context, local research notes
-- **Portfolio** — a private, local holdings tracker with live P&L
+- **Market & research** — commodity price context
 
-30 tools in total — full reference [below](#tools--30-total). Every tool returns the same [response envelope](#response-envelope), so partial or degraded data is always explicit.
+23 tools in total — full reference [below](#tools--23-total). Every tool returns the same [response envelope](#response-envelope), so partial or degraded data is always explicit.
 
 Two prompts — `deep_dive(symbol)` and `value_screen(min_roce, max_pe)` — package common research workflows; clients that support MCP prompts show them as slash commands.
 
@@ -106,14 +98,9 @@ Speaks MCP protocol **2026-07-28** (built on the v2 Python SDK) and still serves
 - **Is it cheap for its sector?** — `"Which of these 15 stocks trade below their industry P/E?"` → `get_relative_valuation`, or `screen_stocks(..., peer_relative=True)`
 - **Moat check** — `"Is MSUMI a market leader with durable returns?"` → `get_moat_signals`
 - **Future growth** — `"What's the order pipeline and guidance for BEL?"` → `get_forward_outlook`
-- **Read an annual report** — `"What are the key risks in Reliance's 2024 annual report?"` → `ask_company_research(..., year=2024)`
-- **Read an earnings call** — `"What did TCS say about margins in Q3FY25?"` → `ask_company_research(..., quarter="Q3FY25")`
-- **Across years** — `"How has ITC described cigarette taxation over the years?"` → `ask_company_research(..., doc_type="annual_report")`
 - **Spot red flags** — `"What are the red flags in Asian Paints?"` → `analyze_red_flags`
 - **Track NSE activity** — `"Show recent announcements for HDFCBANK"` → `get_company_announcements`
 - **Research bulk deals** — `"Any recent bulk deals in TITAN?"` → `get_bulk_deals("TITAN")`; `"What has SBI Mutual Fund bought in bulk?"` → `get_bulk_deals(name="SBI Mutual Fund")`
-- **Track a portfolio** — `"Add 10 shares of INFY at ₹1500 to my portfolio"` → `add_portfolio_stock`
-- **Save research** — `"Save a note on TITAN — strong Q3, watch margins"` → `notebook_ai`
 
 ---
 
@@ -146,11 +133,8 @@ Claude (Code / Desktop)
 ### Recommended
 
 ```bash
-# Full install (company research, screening, documents, everything)
-claude mcp add screener -s user -- uvx --from 'screener-mcp[ai]' screener-mcp
-
-# Lightweight install (skip document analysis)
-claude mcp add screener -s user -- uvx screener-mcp
+# Install from the local clone (see Quick start), then point the client at the venv entry point:
+claude mcp add screener -s user -- /absolute/path/to/screener-mcp/.venv/bin/screener-mcp
 ```
 
 ### Claude Code
@@ -177,8 +161,8 @@ Claude Desktop doesn't read `claude mcp add` — edit its config file directly.
 {
   "mcpServers": {
     "screener": {
-      "command": "uvx",
-      "args": ["--from", "screener-mcp[ai]", "screener-mcp"],
+      "command": "/absolute/path/to/screener-mcp/.venv/bin/screener-mcp",
+      "args": [],
       "env": {
         "SCREENER_USERNAME": "your@email.com",
         "SCREENER_PASSWORD": "yourpassword"
@@ -194,17 +178,16 @@ Claude Desktop does **not** inherit your shell environment, so credentials must 
 
 **4.** Quit Claude Desktop completely (**Cmd+Q** on macOS) and reopen it.
 
-**5.** Check the tools icon in the message composer — `screener` should list its 30 tools. Then ask: `"Search for Asian Paints"`.
+**5.** Check the tools icon in the message composer — `screener` should list its 23 tools. Then ask: `"Search for Asian Paints"`.
 
 > Server not showing up? Check **Settings → Developer** for its status, and the logs at `~/Library/Application Support/Claude/logs/mcp-server-screener.log` (macOS) or `%APPDATA%\Claude\logs\` (Windows). Invalid JSON — often a stray trailing comma — makes Claude Desktop skip every server silently.
 
-### pip / PyPI
+### pip (local clone only)
 
-The package is published on [PyPI](https://pypi.org/project/screener-mcp/) as `screener-mcp`. `uvx` (above) runs it without a persistent install; to install it into an environment instead:
+This stripped fork is not published to PyPI. Install from the local clone:
 
 ```bash
-pip install screener-mcp          # core
-pip install "screener-mcp[ai]"    # with document analysis
+pip install -e .
 ```
 
 Then run it directly, or point `claude mcp add` at the `screener-mcp` entry point it installs.
@@ -253,9 +236,9 @@ For remote/network deployment rather than a local stdio process, see [Remote HTT
 | Company research (financials, ratios, shareholding, peers, red flags) | No |
 | Stock screening with fundamental clauses (`screen_stocks`, `screen_by_theme`) | Yes |
 | Technical-only screens, `get_52_week_low_candidates`, `compare_to_sector` | No (a login lets `get_52_week_low_candidates` scan the whole market instead of an index) |
-| `get_relative_valuation`, `get_moat_signals`, `get_forward_outlook`, `get_analyst_targets`, `get_recent_news` | No (`get_forward_outlook`'s earnings-call guidance needs the `[ai]` extra) |
+| `get_relative_valuation`, `get_moat_signals`, `get_forward_outlook`, `get_analyst_targets`, `get_recent_news` | No () |
 | NSE announcements, bulk deals, credit ratings, commodities | No |
-| Document analysis, notebook, portfolio | No |
+| Document listing (`get_document_list`) | No |
 
 **To enable screening:**
 
@@ -281,7 +264,7 @@ Never commit real credentials — the values above are placeholders.
 
 ---
 
-## Tools — 30 total
+## Tools — 23 total
 
 Grouped by category. See [Example workflows](#example-workflows) for the ones you'll reach for most.
 
@@ -295,7 +278,7 @@ Grouped by category. See [Example workflows](#example-workflows) for the ones yo
 | `get_quarterly_results` | Quarterly results (8 by default, up to 20 when the page has them) | No |
 | `get_shareholding_pattern` | Holding trends per category (8 quarters by default, up to 20), promoter-group detection, promoter pledge | No |
 | `get_peer_comparison` | Sector peer comparison table | No |
-| `compare_companies` | 2–6 stocks side by side, with point-in-time red flags; interactive dashboard (MCP App) where supported, JSON everywhere | No |
+| `compare_companies` | 2–6 stocks side by side, with point-in-time red flags | No |
 | `get_full_analysis` | All data combined for deep analysis (same windows as the standalone tools) | No |
 | `analyze_red_flags` | Rule-based red-flag checks over the full history, each with evidence and thresholds | No |
 
@@ -309,15 +292,11 @@ Grouped by category. See [Example workflows](#example-workflows) for the ones yo
 | `compare_to_sector` | Stock's return vs its sector index and Nifty 50, with a market-vs-company verdict | No |
 | `screen_by_theme` | Pre-built thematic screens — every theme's criteria are in the tool description | Query themes only |
 
-### Document Analysis
+### Documents
 
-| Tool | What it does | Extra deps needed |
+| Tool | What it does |
 |------|-------------|:---:|
 | `get_document_list` | List annual reports & earnings call transcripts | No |
-| `ask_company_research` | Ask a question over a company's annual reports and earnings calls — all recent ones, one `doc_type`, or one document (`year` / `quarter` / `pdf_url`) | Yes |
-| `search_market_commentary` | Search a question across multiple companies' already-indexed documents at once | Yes |
-
-> `ask_company_research` and `search_market_commentary` build on the same cache — the former indexes a company's documents and searches them (one or many); the latter searches only what's *already* indexed across several symbols (good for "which of these companies mentioned Y?").
 
 ### Corporate Events
 
@@ -333,44 +312,13 @@ Grouped by category. See [Example workflows](#example-workflows) for the ones yo
 |------|-------------|:---:|
 | `get_recent_news` | Recent news headlines for a company (Google News), newest first, tagged by event type and importance | No |
 | `get_analyst_targets` | Consensus target price (mean/median/high/low, analyst count, rating split) + broker targets in recent headlines | No |
-| `get_forward_outlook` | Analyst EPS/revenue estimates (fiscal years and quarters) with revision trends and earnings surprises, order wins and capex filings, management guidance from the latest earnings call | No (`[ai]` for guidance) |
+| `get_forward_outlook` | Analyst EPS/revenue estimates (fiscal years and quarters) with revision trends and earnings surprises, order wins and capex filings |
 | `get_moat_signals` | Revenue share/rank and industry concentration (HHI), plus ROCE, margin and promoter-holding durability | No |
 | `get_commodity_prices` | International benchmark price, period moves, ≈INR price + exposed companies' symbols (incl. wheat; tobacco and wood pulp as exposure-only) | No |
-| `notebook_ai` | Save, read, and AI-summarize research notes locally | No |
 
-### Portfolio
+## Documents
 
-| Tool | What it does | Login needed |
-|------|-------------|:---:|
-| `add_portfolio_stock` | Add/merge a holding into your local portfolio (quantity-weighted avg cost) | No |
-| `update_portfolio_stock` | Overwrite quantity/avg price on an existing holding (partial sell, cost correction) | No |
-| `remove_portfolio_stock` | Remove a holding entirely | No |
-| `get_portfolio` | View holdings with live price, P&L (₹ and %), and weight | No |
-
-> Stored locally at `~/.screener-mcp/portfolio.json` — no account, no external service, nothing leaves your machine.
-
----
-
-## Document analysis
-
-Document analysis (`[ai]` extra) uses a local RAG pipeline:
-
-```
-ask_company_research("TCS", "What are the key risks?", year=2024)
-
-  1. Fetch PDF link from Screener.in / NSE
-  2. Download and parse with pdfplumber — two-column pages are split at the
-     gutter, rotated/mirrored decorative text is dropped
-  3. Chunk into 500-word overlapping segments
-  4. Embed with sentence-transformers (runs locally, no API key needed)
-  5. Store in ChromaDB (~/.screener-mcp/chroma_db/)
-  6. Semantic search, re-ranked: question keywords boosted, BRSR boilerplate
-     demoted (unless the question is about ESG), one hit per ~3-page window
-  7. Return the top excerpts, each trimmed to ~900 characters around the
-     question's terms, with document and page
-```
-
-Results are cached — the same report isn't re-downloaded or re-processed. Indexes built by an older version of the pipeline are rebuilt automatically on next use (from the cached PDF). Each document's `freshness` reports `last_indexed_at`, the PDF's `content_sha256`, its `etag` / `last_modified`, and `source_changed` (a HEAD check against the live PDF; `null` when the server gives no validators). If a report was revised or refiled, pass `force_reindex=True` to rebuild the index. The manifest lives at `~/.screener-mcp/index_manifest.json`.
+`get_document_list` lists annual-report and earnings-call transcript links from Screener.in / NSE. It does not download or search document contents.
 
 ---
 
@@ -514,21 +462,7 @@ To get a public HTTPS URL, deploy this to any host that can run a long-lived Pyt
 
 ## Docker
 
-A `Dockerfile` is included. It installs the full `[ai]` extras (document analysis included) — expect a slow first build (~1-2GB with torch).
-
-```bash
-# Build and tag the image
-docker build -t screener-mcp:latest .
-
-# Run it, exposing the HTTP port and setting credentials
-docker run -p 8000:9000 \
-  -e PORT=9000 \
-  -e SCREENER_USERNAME=you@example.com \
-  -e SCREENER_PASSWORD=yourpassword \
-  screener-mcp:latest
-```
-
-Then point the client at `http://<host>:8000/mcp`.
+Removed in this stripped fork. The upstream `Dockerfile` deployed an unauthenticated `streamable-http` server on all interfaces with the heavy `[ai]` extras installed. This fork is stdio/local-only by default; see the security review in the workspace `context/` notes before exposing any HTTP transport.
 
 ---
 
@@ -575,28 +509,21 @@ screener-mcp/
     │   ├── nse_client.py           # NSE India API (announcements, filings)
     │   ├── history.py              # Year-by-year series, computed ROE / debt-to-equity, CAGR
     │   ├── valuation_history.py    # Year-end P/E and P/B from Screener's chart API
-    │   ├── rag.py                  # PDF → chunk → embed → query pipeline
-    │   └── vector_store.py         # ChromaDB wrapper
     ├── parsers/
     │   ├── company.py              # Screener.in company page parser
     │   └── screener.py             # Screen results parser
-    ├── ui/
-    │   ├── stock_comparison.html   # compare_companies dashboard (MCP App)
-    │   └── ext-apps-app-with-deps.js  # vendored MCP Apps runtime (MIT)
     └── tools/
         ├── company_tools.py        # Company data tools
         ├── screening_tools.py      # Stock screening + themes
         ├── technical_tools.py      # Technical screens, 52W-low candidates, sector-relative
         ├── analysis_tools.py       # Full analysis, rule-based red flags
-        ├── documents.py            # Annual reports + earnings calls (RAG)
+        ├── documents.py            # Document/filing listing only (no PDF download)
         ├── announcements.py        # NSE corporate announcements (incl. credit/ESG ratings)
         ├── shareholders.py         # NSE bulk deals (by company and/or investor)
         ├── insider_trading.py      # SEBI PIT insider trading disclosures
         ├── market_tools.py         # Recent news + analyst targets
         ├── research_tools.py       # Relative valuation, moat signals, forward outlook
         ├── commodities.py          # Commodity price analysis
-        ├── notebook.py             # Research notes
-        └── portfolio.py            # Local portfolio tracker
 ```
 
 ---
@@ -616,9 +543,9 @@ pytest
 The test suite is offline — no network, no Screener.in credentials — and checks that the tool registry and the docs still agree with each other. If you add or rename a tool, tests fail until you update `EXPECTED_TOOLS` in [`tests/test_tools.py`](tests/test_tools.py), the `server.py` docstring, and the README tool table.
 
 **Dependency files:**
-- `pyproject.toml` — the source of truth; `[ai]` extra adds document analysis
-- `requirements.txt` — full install (core + document analysis, pulls in torch)
-- `requirements-core.txt` — lightweight install, no document-analysis tools
+- `pyproject.toml` — the source of truth (core dependencies only)
+- `requirements.txt` / `requirements-core.txt` — core dependencies only
+- `uv.lock` — pinned resolve of the core + dev dependencies
 
 ---
 

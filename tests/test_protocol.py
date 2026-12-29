@@ -26,7 +26,7 @@ async def test_server_identity():
 async def test_context_param_is_hidden_from_tool_schemas():
     async with Client(server.mcp) as client:
         tools = (await client.list_tools()).tools
-        assert len(tools) == 30
+        assert len(tools) == 23
         for t in tools:
             assert "ctx" not in t.input_schema.get("properties", {}), t.name
             assert t.annotations is not None and t.annotations.title, t.name
@@ -37,9 +37,14 @@ async def test_annotations_mark_write_tools():
     async with Client(server.mcp) as client:
         tools = {t.name: t for t in (await client.list_tools()).tools}
         assert tools["search_company"].annotations.read_only_hint is True
-        assert tools["remove_portfolio_stock"].annotations.read_only_hint is False
-        assert tools["remove_portfolio_stock"].annotations.destructive_hint is True
-        assert tools["add_portfolio_stock"].annotations.destructive_hint is False
+        # These fetch price history, which writes the on-disk price cache
+        # (core/technicals.py), so they must not claim to be read-only. The
+        # cache write is non-destructive and idempotent.
+        for name in ("screen_stocks", "get_52_week_low_candidates",
+                     "compare_to_sector", "get_company_overview"):
+            ann = tools[name].annotations
+            assert ann.read_only_hint is False, name
+            assert ann.destructive_hint is False, name
 
 
 async def test_error_envelope_sets_is_error(monkeypatch):
@@ -69,7 +74,7 @@ async def test_slow_tools_send_progress(monkeypatch):
     async with Client(server.mcp) as client:
         monkeypatch.setattr(server, "_PROGRESS_INTERVAL", 0.05)
 
-        async def slow_outlook(symbol, days, include_earnings_call):
+        async def slow_outlook(symbol, days):
             await asyncio.sleep(0.3)
             return {"symbol": symbol}
 

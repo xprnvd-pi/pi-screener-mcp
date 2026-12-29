@@ -12,7 +12,6 @@ import pytest
 
 from screener_mcp import server
 from screener_mcp.core import company_page as cp
-from screener_mcp.core import rag
 from screener_mcp.core.company_page import Candidate, page_has_data, resolve_symbol, score_candidate
 from screener_mcp.core.envelope import ToolError, ToolResult, to_envelope
 from screener_mcp.core.indices import resolve_index, sector_index_for
@@ -432,28 +431,6 @@ def test_sector_index_mapping():
 # ─── bug #4: index freshness ──────────────────────────────────────────────────
 
 
-async def test_freshness_reports_unknown_for_legacy_index(tmp_path, monkeypatch):
-    monkeypatch.setattr(rag, "_MANIFEST_PATH", tmp_path / "manifest.json")
-    f = await rag.freshness("TCS_2024_annual", "https://x/ar.pdf")
-    assert f["last_indexed_at"] is None and f["source_changed"] is None
-
-
-async def test_freshness_reports_timestamp_hash_and_url_change(tmp_path, monkeypatch):
-    monkeypatch.setattr(rag, "_MANIFEST_PATH", tmp_path / "manifest.json")
-    rag._save_manifest_entry("TCS_2024_annual", {
-        "source_url": "https://x/ar.pdf",
-        "last_indexed_at": "2026-01-01T00:00:00+00:00",
-        "content_sha256": "abc",
-        "etag": None, "last_modified": None, "content_length": None,
-    })
-    same = await rag.freshness("TCS_2024_annual", "https://x/ar.pdf")
-    assert same["last_indexed_at"] == "2026-01-01T00:00:00+00:00"
-    assert same["content_sha256"] == "abc"
-    assert same["source_changed"] is None  # no validators recorded → can't tell
-    moved = await rag.freshness("TCS_2024_annual", "https://x/ar-revised.pdf")
-    assert moved["source_changed"] is True
-
-
 # ─── NSE-backed tools: failure must never look like "no data" ─────────────────
 
 from screener_mcp.core import nse_client as nse_mod  # noqa: E402
@@ -545,12 +522,12 @@ def test_level_filter_sorts_by_distance_from_dma():
     assert tt._default_sort(technical) == ("pct_vs_dma200", True)
 
 
-async def test_compare_companies_keeps_top_level_stocks_for_dashboard(fake_pages):
+async def test_compare_companies_returns_companies_json(fake_pages):
     fake_pages[("MSUMI", "consolidated")] = FULL_PAGE
     fake_pages[("MSUMI2", "consolidated")] = FULL_PAGE
     env = await server.compare_companies(["MSUMI", "MSUMI2"])
-    assert env["status"] == "ok" and env["count"] == 2
-    assert [s["symbol"] for s in env["stocks"]] == [c["symbol"] for c in env["data"]["companies"]]
+    assert env["status"] == "ok"
+    assert [c["symbol"] for c in env["data"]["companies"]] == ["MSUMI", "MSUMI2"]
 
 
 # ─── price-history cache ──────────────────────────────────────────────────────
@@ -697,7 +674,7 @@ async def test_commodity_without_feed_is_partial():
     assert env["status"] == "partial" and env["missing_fields"] == ["benchmark_price"]
 
 
-# ─── structured outputs / dashboard ───────────────────────────────────────────
+# ─── structured outputs ─────────────────────────────────────────────────────
 
 from screener_mcp.parsers.company import debt_to_equity  # noqa: E402
 
@@ -710,15 +687,6 @@ def test_debt_to_equity_from_balance_sheet():
     assert debt_to_equity("<html></html>") is None
 
 
-async def test_dashboard_widget_is_an_mcp_app_resource():
-    tools = {t.name: t for t in await server.mcp.list_tools()}
-    uri = tools["compare_companies"].meta["ui"]["resourceUri"]
-    resources = {str(r.uri): r for r in await server.mcp.list_resources()}
-    assert resources[uri].mime_type == "text/html;profile=mcp-app"
-    html = list(await server.mcp.read_resource(uri))[0].content
-    assert "/*__EXT_APPS_BUNDLE__*/" not in html and "globalThis.ExtApps={" in html
-
-
 async def test_quarterly_results_are_structured(fake_pages):
     page = FULL_PAGE.replace("</body>", """<section id="quarters"><table>
       <thead><tr><th></th><th>Mar 2026</th><th>Jun 2026</th></tr></thead>
@@ -729,22 +697,6 @@ async def test_quarterly_results_are_structured(fake_pages):
     assert env["data"]["quarters"] == ["Mar 2026", "Jun 2026"]
     assert env["data"]["rows"][0]["values"] == [3335.0, 3407.0]
     assert env["data"]["rows"][1]["values"] == [11.0, 12.0]
-
-
-async def test_portfolio_pnl_ignores_holdings_without_price(tmp_path, monkeypatch):
-    from screener_mcp.tools import portfolio as pf
-
-    monkeypatch.setattr(pf, "_PORTFOLIO_PATH", tmp_path / "p.json")
-    pf._save({"holdings": {"AAA": {"quantity": 10, "avg_price": 100}, "BBB": {"quantity": 5, "avg_price": 1000}}})
-
-    async def fake_price(sym):
-        return 110.0 if sym == "AAA" else None
-
-    monkeypatch.setattr(pf, "_live_price", fake_price)
-    env = await server.get_portfolio()
-    t = env["data"]["totals"]
-    assert env["status"] == "partial" and env["missing_fields"] == ["BBB.price"]
-    assert t["pnl"] == 100.0 and t["pnl_pct"] == 10.0   # not -4900 from counting BBB as worthless
 
 
 # ─── client pacing: one 429 must pause every request ──────────────────────────

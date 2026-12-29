@@ -15,7 +15,6 @@ import pytest
 from screener_mcp import server
 from screener_mcp.core import company_page as cp
 from screener_mcp.core import history as hist
-from screener_mcp.core import rag
 from screener_mcp.core.valuation_history import fiscal_year_end, value_at_year_end
 from screener_mcp.parsers.company import (
     parse_profit_loss, parse_quarterly_results, parse_shareholding, pledged_pct, split_ttm,
@@ -152,13 +151,13 @@ async def test_full_analysis_windows_match_standalone_tools(pages):
 
 # ─── merged tools ─────────────────────────────────────────────────────────────
 
-async def test_compare_companies_feeds_dashboard_and_json(pages):
+async def test_compare_companies_returns_json(pages):
     pages[("ITC", "consolidated")] = ITC
     pages[("ITC2", "consolidated")] = ITC
     env = await server.compare_companies("ITC,ITC2")
-    assert env["status"] == "ok" and env["count"] == 2
-    row = env["stocks"][0]
-    assert row["pe_ratio"] == env["data"]["companies"][0]["pe"] and isinstance(row["debt_to_equity"], float)
+    assert env["status"] == "ok" and len(env["data"]["companies"]) == 2
+    row = env["data"]["companies"][0]
+    assert row["pe"] is not None and isinstance(row["debt_to_equity"], float)
 
 
 async def test_bulk_deals_needs_symbol_or_name():
@@ -263,44 +262,10 @@ def test_off_topic_headlines_are_dropped(title, keep):
     assert mt._mentions_company(title, "Reliance Industries Ltd", "RELIANCE") is keep
 
 
-# ─── documents / RAG ──────────────────────────────────────────────────────────
+# ─── documents (listing) ──────────────────────────────────────────────────────────
 
 def test_annual_reports_deduped_per_year_preferring_pdf():
     reports = [{"year": "2013", "url": "https://x/ar2013.zip"}, {"year": "2013", "url": "https://x/ar2013.pdf"},
                {"year": "2014", "url": "https://x/ar2014.zip"}]
     out = docs._dedupe_reports(reports)
     assert [(r["year"], r["format"]) for r in out] == [("2014", "zip"), ("2013", "pdf")]
-
-
-def test_column_gutter_found_only_on_two_column_pages():
-    two_col = [{"x0": x, "x1": x + 40} for x in (50, 100, 150, 200) for _ in range(10)] + \
-              [{"x0": x, "x1": x + 40} for x in (330, 380, 430, 480) for _ in range(10)]
-    gutter = rag.column_gutter(two_col, 600)
-    assert gutter is not None and 240 < gutter < 330
-    one_col = [{"x0": x, "x1": x + 60} for x in range(50, 540, 30) for _ in range(3)]
-    assert rag.column_gutter(one_col, 600) is None
-
-
-def test_mirrored_and_rotated_glyphs_are_dropped():
-    assert rag._readable_char({"object_type": "char", "upright": True, "matrix": (1, 0, 0, 1, 0, 0)})
-    assert not rag._readable_char({"object_type": "char", "upright": True, "matrix": (-1, 0, 0, 1, 0, 0)})
-    assert not rag._readable_char({"object_type": "char", "upright": False, "matrix": (0, 1, -1, 0, 0, 0)})
-
-
-def test_rerank_demotes_brsr_boilerplate_and_spreads_pages():
-    q = "What are the key regulatory risks?"
-    chunks = [
-        {"text": "BRSR Principle 1 Essential Indicators risk", "score": 0.60, "metadata": {"page_start": 300}, "collection": "c"},
-        {"text": "Regulatory risk: cigarette taxation and excise changes", "score": 0.55, "metadata": {"page_start": 40}, "collection": "c"},
-        {"text": "More regulatory risks on taxation", "score": 0.54, "metadata": {"page_start": 41}, "collection": "c"},
-        {"text": "Supply chain risks", "score": 0.50, "metadata": {"page_start": 90}, "collection": "c"},
-    ]
-    out = rag.rerank(chunks, q, top_k=3)
-    assert out[0]["metadata"]["page_start"] == 40
-    assert [c["metadata"]["page_start"] for c in out] == [40, 90, 300]     # page 41 dropped as near-duplicate
-
-
-def test_excerpt_is_capped_around_the_question_terms():
-    text = " ".join(["Filler sentence about nothing."] * 60 + ["Cigarette taxation is the key risk."] + ["More filler."] * 60)
-    out = rag.excerpt(text, "cigarette taxation risk", max_chars=200)
-    assert len(out) <= 204 and "Cigarette taxation" in out and out.startswith("…")

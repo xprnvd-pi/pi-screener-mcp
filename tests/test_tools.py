@@ -42,22 +42,14 @@ EXPECTED_TOOLS = {
     "get_moat_signals",
     "get_forward_outlook",
     "screen_by_theme",
-    # Document analysis (RAG)
+    # Documents (listing only)
     "get_document_list",
-    "ask_company_research",
-    "search_market_commentary",
     # Corporate events
     "get_company_announcements",
     "get_bulk_deals",
     "get_insider_trading",
     # Market & research
     "get_commodity_prices",
-    "notebook_ai",
-    # Portfolio
-    "add_portfolio_stock",
-    "update_portfolio_stock",
-    "remove_portfolio_stock",
-    "get_portfolio",
 }
 
 
@@ -128,7 +120,7 @@ def test_core_import_needs_no_optional_ai_dependencies():
     """
     The server must import with only the core deps installed; pdfplumber,
     chromadb and sentence-transformers are optional extras and the
-    document-analysis tools raise a clear ImportError at call time instead.
+    the remaining tools must import without them.
     """
     import importlib
 
