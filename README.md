@@ -39,8 +39,8 @@ An MCP (Model Context Protocol) server that gives Claude live access to [Screene
 Requires [uv](https://github.com/astral-sh/uv) — `pip install uv` or `brew install uv`.
 
 ```bash
-git clone git@github.com:xprnvd-pi/screener-mcp.git
-cd screener-mcp
+git clone git@github.com:xprnvd-pi/pi-screener-mcp.git
+cd pi-screener-mcp
 python3.11 -m venv .venv && source .venv/bin/activate
 pip install -e .
 claude mcp add screener -s user -- "$PWD/.venv/bin/screener-mcp"
